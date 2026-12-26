@@ -1,0 +1,28 @@
+name: Take a printer
+description: Say what you are working on, so nobody does it twice
+title: "Taking: "
+labels: [taken]
+body:
+  - type: input
+    id: what
+    attributes:
+      label: Which printer or board
+      description: The name from PRINTERS.md, with the version
+      placeholder: LulzBot TAZ 6
+    validations: {required: true}
+  - type: dropdown
+    id: job
+    attributes:
+      label: Which part of the job
+      options: [All of it, Sources and parts list, CAD model, Wiring, Firmware simulation, Circuit board, Something else]
+    validations: {required: true}
+  - type: input
+    id: ai
+    attributes:
+      label: Which AI, at which effort (or by hand)
+      placeholder: Astra 6.3, high
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: No news for two weeks and it is free again. A half-done model is welcome too.

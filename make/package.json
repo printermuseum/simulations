@@ -1,0 +1,7 @@
+{
+  "name": "printer-simulations-make",
+  "private": true,
+  "dependencies": {
+    "playwright-core": "1.60.0"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "title": "MACHINE NAME",
+  "axes": {
+    "x": {"zero": 0, "sign": 1, "dir": [1, 0, 0], "limits": [0, 200], "deg_per_mm": 9, "start": 50},
+    "y": {"zero": 0, "sign": 1, "dir": [0, 1, 0], "limits": [0, 200], "deg_per_mm": 9, "start": 50},
+    "z": {"zero": 0, "sign": 1, "dir": [0, 0, 1], "limits": [0, 200], "deg_per_mm": 45, "start": 10},
+    "e": {"deg_per_mm": 45, "start": 0}
+  },
+  "nozzle": [0, 0, 0],
+  "motors": {},
+  "show": {"Covers": {"names": "cover|shroud|panel", "on": true}},
+  "credit": "CAD of the printer: WHO, LICENCE, changed: WHAT. Same licence."
+}

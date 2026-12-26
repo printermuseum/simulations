@@ -1,0 +1,68 @@
+# Add a printer or a print
+
+How the viewer's files are made. In the [museum](https://github.com/printermuseum/archives) they go in the printer's own folder, `brands/BRAND/MODEL/simulation/` with `prints/NAME/` inside ([make/prompts/08-publish.md](make/prompts/08-publish.md)). `models/NAME/`, `sims/NAME/` and `simulations.json` below are the layout of a stand-alone site such as [printer-simulations](https://github.com/raykholo/printer-simulations).
+
+Two folders and a line in `simulations.json`, in a pull request.
+
+## 1. The model: `models/NAME/`
+
+| File | What |
+|---|---|
+| `model.glb.gz` | gzipped glTF binary, one node per part |
+| `motion.json` | the machine's axes and one rule per part |
+| `picture.jpg` | square, 480 x 480 |
+
+`motion.json` has `machine` and `parts`. All lengths are in the CAD's millimetres, Z up.
+
+- `machine.axes.x` (also `y`, `z`): `dir` the direction the part slides, `zero` the joint's value when the firmware says 0, `sign` 1 or -1, `limits` of the joint, `deg_per_mm` the motor pulley's or screw's turn, `start` the position when switched on. `e` has only `deg_per_mm`; with `limits` it gets a slider too.
+- `machine.nozzle`: the nozzle tip with every joint at 0 (leave it out if there is none). `head`: the axes that move the nozzle, `["x", "z"]` if not given; the others move the bed. `follow`: another text for the "Follow the nozzle" button. `front`: degrees to turn the views if the front doesn't face -Y.
+- `machine.switches`: end switches with a lever that moves: `axis`, `lever` and `button` (part names), `rides` (axes that carry the switch), `per_mm`, `offset`, `max` (lever degrees = per_mm x joint + offset, from 0 to max), `press` `{dir, per_deg, offset, max}` (how far the lever pushes the button).
+- `machine.lamps`: lights on parts, such as a probe's or the LEDs of a board. `part`, `at` (the lens's centre with every joint at 0), `colour`, and `radius` for a round lens or `size` `[x, y, z]` for a chip. `up`, the way the board faces, lets it light the board round it. What turns it on: `switch` (`"z"`: lit while the firmware sees that switch pressed) or `signal`, a name in the run's `leds`, a list of `[seconds, brightness 0 to 1]` where each brightness lasts until the next. `off`: the lens's colour when dark; `strength`: 1 if not given. `rest`: the brightness on the model's own page, where nothing runs.
+- `machine.boards`: the control boards and how this printer is wired; `tools/leds.py` turns them and a run into `lamps` and the run's `leds`. See [tools/LEDS.md](tools/LEDS.md).
+- `machine.views`: more buttons in the row that says where to look from: `{"Board": {"part": "ELECTRONICS BOARD", "dir": [0.25, -0.35, -1], "hide": ["Covers"]}}`. `dir` points from the part to the eye, `hide` puts groups of `show` away.
+- `machine.clear`: the "Clear nozzle view" tick box: `{"hide": ["Covers"], "names": "^Lower fan"}`, the groups of `show` and the other parts that hide the nozzle on this printer. `tools/clear_view.py models/NAME` lists what stands in the way. Every printer with a print should have it; `&clear=1` in the address starts with it on.
+- `machine.belts`: a belt clamped to the carriage or the bed. `name` (one part), `axis`, `along` and `across` (0, 1, 2 for X, Y, Z: the way it runs, and the way its two runs lie apart), `ends` (pieces `[from, to]` along it that are clamped and move with the axis), `middle` (between the two runs), `back` (`[from, to]` across, the run that goes the other way). The viewer draws the 2 mm teeth.
+- `machine.fans`, `heaters`, `show` (groups that can be hidden: `names`, a regular expression on part names, or `paths`, one on the assembly path), `credit`, `note`. Empty groups don't show.
+- Only for the tool: `replace` (plain shapes for parts you may not share) and `paint` (colours for CAD that has none).
+- `parts[]`: `n` node, `name`, `m` its place (16 numbers, column by column), `slide` the axes it slides with, `spin` `{by, axis, at, rate}` if it also turns, with `also` `{axis: rate}` if a second axis turns it too (CoreXY).
+
+`tools/build_model.py` writes both files. It needs the machine exported at home and once more with each motor turned a little (`tools/poses.py` does that with [SolidCraft](https://solidcraft.io)), finds each part's rule from the difference and checks it against the CAD's own places. Any other CAD program that exports GLB works the same way.
+
+Cables between moving parts: give the design a SolidCraft route with a length, then `tools/cables.py` saves its shape at 17 places of the axis as `cables.json` beside `machine.json`. The viewer blends between them. Leads that ride along whole go in `machine.json` under `rides`, with the axes that carry them.
+
+## 2. The print: `sims/NAME/`
+
+| File | What |
+|---|---|
+| `run.json.gz`, `print.gcode.gz` | made by `tools/pack_run.py EVENTS.jsonl PRINT.gcode sims/NAME` |
+| `sim.json` | `title`, `model`, `about`, `speed` (left out: real time), `colour` of the filament |
+| `picture.jpg` | 960 x 600 |
+
+`EVENTS.jsonl` has one JSON object per line, from any simulator, or logged from a real printer:
+
+```
+{"t": 12.34, "kind": "axis", "axis": "x", "pos": 41.02}
+{"t": 12.34, "kind": "heater", "heater": "extruder", "temp": 205.1, "duty": 0.4}
+{"t": 12.34, "kind": "fan", "name": "part", "duty": 1}
+{"t": 12.34, "kind": "endstop", "name": "x", "pressed": 1}
+{"t": 12.34, "kind": "motor", "motor": "x", "on": 1}
+{"t": 12.34, "kind": "serial", "dir": "from", "text": "ok"}
+```
+
+Positions every 15 to 40 ms make a smooth picture. The tool prints how far the motors were from the G-code; more than a few tenths of a millimetre means the recording and the file don't belong together.
+
+## 3. Look at it
+
+```
+python3 -m http.server
+```
+
+Then open `http://localhost:8000/view/?sim=NAME`.
+
+Each simulation and model has its own page, `sims/NAME/` or `models/NAME/`, so that a link to it shows its own picture. After adding yours to `simulations.json`, with the server still running: `node tools/cards.mjs http://localhost:8000 NAME`, then `python3 tools/pages.py`.
+
+## Before you send it
+
+- You may publish the CAD files, and `credit` says whose they are and under which licence.
+- No Wi-Fi passwords, addresses or names in the G-code or the messages.
+- Screws show their real head and drive. Standard ones are SolidCraft's own `parts.fastener`.

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Checks for the printer CAD milestones (make/RUBRIC.md).
+
+  cad-check import STEP OUT.sc [--up y|z]     milestone 1: import, save, measure; writes OUT.bodies.json
+  cad-check measure FILE.sc [OUT.json]        world position, volume and area of every body
+  cad-check compare OLD NEW [--tol MM] [--changes FILE.json]
+                                              every body of OLD is in NEW, in the same place; lists what NEW adds
+  cad-check motion FILE.sc                    drives each moving joint to both limits and back; everything returns
+  cad-check status FOLDER                     what is done in a model's folder
+
+OLD and NEW are .sc files or .bodies.json files. Bodies are matched by shape and place, never by name, so
+regrouping parts is fine. --changes names the bodies that were corrected on purpose:
+{"moved": {"NAME": "why"}, "reshaped": {"NAME": "why"}, "removed": {"NAME": "why"}}.
+Exit status: 0 good, 1 a check failed, 2 the tool could not run.
+"""
+import argparse, json, math, os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+CLI = os.environ.get("SOLIDCRAFT_CLI", "solidcraft-cli")
+LIMIT = int(os.environ.get("CAD_CHECK_TIMEOUT", "7200"))
+
+
+def temp_folder():
+    d = Path.cwd() / ".work/cad-check"
+    d.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=d)
+
+
+def cli(args):
+    p = subprocess.run([CLI, *args], capture_output=True, text=True, timeout=LIMIT)
+    return p.returncode, (p.stderr or p.stdout).strip()
+
+
+def run_script(commands, design=None):
+    """Run commands, give each one's reply. Raises on the first that fails."""
+    with temp_folder() as d:
+        s, o = Path(d, "s.json"), Path(d, "o.json")
+        s.write_text(json.dumps({"commands": commands}))
+        a = ["run", str(s), "--results", "--quiet", "--allow-errors", "--json-out", str(o)]
+        if design:
+            a += ["--in", str(design)]
+        rc, err = cli(a)
+        r = json.loads(o.read_text()) if o.exists() else None
+        if isinstance(r, dict) and r.get("error"):
+            raise RuntimeError(json.dumps(r["error"]))
+        if r is None or rc:
+            raise RuntimeError(err[-1500:] or f"solidcraft-cli gave {rc}")
+        return r
+
+
+def bodies_of(path):
+    path = Path(path)
+    if path.suffix == ".json":
+        return json.loads(path.read_text())["bodies"]
+    with temp_folder() as d:
+        o = Path(d, "e.json")
+        rc, err = cli(["eval", str(path), "--json-out", str(o), "--quiet", "--allow-errors"])
+        if not o.exists():
+            raise RuntimeError(err[-1500:] or f"solidcraft-cli gave {rc}")
+        e = json.loads(o.read_text())
+    return slim(e)
+
+
+def slim(report):
+    out = []
+    for b in report["bodies"]:
+        out.append({"name": b["name"], "closed": b.get("closed", False), "faces": b.get("faces"),
+                    "volume": round(b.get("volume_mm3") or 0, 4), "area": round(b.get("area_mm2") or 0, 4),
+                    "com": [round(v, 5) for v in (b.get("center_of_mass") or [])],
+                    "min": [round(v, 5) for v in b["bbox"]["min"]], "max": [round(v, 5) for v in b["bbox"]["max"]]})
+    return out
+
+
+def one_name(names):
+    """True when several bodies all share one name, apart from the " (2)" SolidCraft adds."""
+    return len(names) > 1 and len({re.sub(r" \(\d+\)$", "", n) for n in names}) == 1
+
+
+def no_folders(o):
+    """The same reply with full paths cut to the file's name: these files get published."""
+    if isinstance(o, dict):
+        return {k: no_folders(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [no_folders(v) for v in o]
+    return Path(o).name if isinstance(o, str) and re.match(r"/(var/|home/|tmp/|mnt/)", o) else o
+
+
+def same_shape(a, b):
+    return a["closed"] == b["closed"] and math.isclose(a["area"], b["area"], rel_tol=1e-4, abs_tol=1e-3) and \
+        math.isclose(a["volume"], b["volume"], rel_tol=1e-4, abs_tol=1e-3)
+
+
+def offset(a, b):
+    """How far apart two bodies sit: the largest shift of either corner of the box or the centre of mass."""
+    d = [math.dist(a["min"], b["min"]), math.dist(a["max"], b["max"])]
+    if len(a["com"]) == 3 and len(b["com"]) == 3:
+        d.append(math.dist(a["com"], b["com"]))
+    return max(d)
+
+
+def compare(old, new, tol=0.01):
+    """Pair every old body with a new one. In-place pairs first, so a moved copy can't take a neighbour's partner."""
+    left_new = set(range(len(new)))
+    left_old = []
+    for a in old:
+        hit = [(offset(a, new[j]), j) for j in left_new if same_shape(a, new[j])]
+        hit = min(hit, default=None)
+        if hit and hit[0] <= tol:
+            left_new.discard(hit[1])
+        else:
+            left_old.append(a)
+    moved, reshaped, missing = [], [], []
+    for a in left_old:
+        hit = min(((offset(a, new[j]), j) for j in left_new if same_shape(a, new[j])), default=None)
+        if hit:
+            left_new.discard(hit[1])
+            moved.append({"name": a["name"], "by_mm": round(hit[0], 4), "now": new[hit[1]]["name"]})
+            continue
+        size = max(math.dist(a["min"], a["max"]), 1.0)
+        hit = min(((offset(a, new[j]), j) for j in left_new if new[j]["name"] == a["name"]), default=None)
+        if hit and hit[0] < size:
+            left_new.discard(hit[1])
+            reshaped.append({"name": a["name"], "volume": [a["volume"], new[hit[1]]["volume"]]})
+        else:
+            missing.append({"name": a["name"]})
+    return {"same": len(old) - len(left_old), "moved": moved, "reshaped": reshaped, "missing": missing,
+            "added": [new[j]["name"] for j in sorted(left_new)]}
+
+
+def judge(res, changes):
+    bad = []
+    for kind, key in (("moved", "moved"), ("reshaped", "reshaped"), ("missing", "removed")):
+        for r in res[kind]:
+            if not changes.get(key, {}).get(r["name"]):
+                bad.append(f"{kind}: {json.dumps(r)}")
+    return bad
+
+
+def loose_parts(dof, containers=()):
+    """Occurrences that can still move freely (more than 3 dof). An assembly occurrence that holds no body of its own
+    (SolidCraft keeps it free; the parts inside carry their own joints) is not a loose part."""
+    return [d for d in dof if d["dof"] > 3 and d["occurrence"] not in containers]
+
+
+def empty_occurrences(components):
+    """Ids of the occurrences whose component holds no body (assembly containers)."""
+    byid = {c["id"]: c for c in components}
+    return {ch["id"] for c in components for ch in c.get("children", []) if not byid[ch["component"]]["bodies"]}
+
+
+def absent_joints(joints, components):
+    """Ids of joints on a part the active configuration leaves out. Up to SolidCraft 0.71 joint.list calls those "suppressed": false
+    and their groups "floating"; component.list leaves such parts out, so it tells which they are."""
+    placed = {o["id"] for c in components for o in c.get("children", [])} | {0}
+    ids = lambda e: e if isinstance(e, list) else [e] if isinstance(e, int) else []
+    return {j["id"] for j in joints["joints"] if any(i not in placed for e in (j.get("a"), j.get("b")) for i in ids(e))}
+
+
+def really_floating(joints, absent):
+    """Floating groups, without those made only of joints on parts that aren't in this configuration."""
+    here = {j.get("name") for j in joints["joints"] if j["id"] not in absent}
+    return [g for g in joints.get("floating") or [] if not g.get("joints") or any(n in here for n in g["joints"])]
+
+
+def moving(joints):
+    return [j for j in joints["joints"] if str(j.get("type", j.get("kind", ""))).lower() not in ("rigid", "")
+            and not j.get("suppressed")]       # a joint the active configuration suppresses can't be driven
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="do", required=True)
+    p = sub.add_parser("import"); p.add_argument("step"); p.add_argument("out"); p.add_argument("--up", default="z", choices="yz")
+    p = sub.add_parser("measure"); p.add_argument("file"); p.add_argument("out", nargs="?")
+    p = sub.add_parser("compare"); p.add_argument("old"); p.add_argument("new")
+    p.add_argument("--tol", type=float, default=0.01); p.add_argument("--changes")
+    p = sub.add_parser("motion"); p.add_argument("file")
+    p = sub.add_parser("status"); p.add_argument("folder")
+    a = ap.parse_args(argv)
+
+    if a.do == "import":
+        out = Path(a.out).resolve(); out.parent.mkdir(parents=True, exist_ok=True)
+        def load(**names):
+            r = run_script([{"command": "file.insert_step", "params": {"path": str(Path(a.step).resolve()), "up": a.up, **names}},
+                            {"command": "file.save", "params": {"path": str(out)}}])
+            return r, bodies_of(out)
+        r, b = load(names="product")
+        if one_name([x["name"] for x in b]):      # SolidCraft 0.70 names every body after the top product on some STEPs (MAPPED_ITEM assemblies)
+            r, b = load()
+        rep = {"source": Path(a.step).name, "import": no_folders(r[0]), "bodies": b}
+        out.with_suffix(".bodies.json").write_text(json.dumps(rep, indent=1) + "\n")
+        opened = [x["name"] for x in b if not x["closed"]]
+        lo = [min(x["min"][i] for x in b) for i in range(3)]; hi = [max(x["max"][i] for x in b) for i in range(3)]
+        print(f"{len(b)} bodies, {' x '.join(f'{hi[i]-lo[i]:.0f}' for i in range(3))} mm, {len(opened)} not solid: {', '.join(opened) or 'none'}")
+        return 0
+    if a.do == "measure":
+        t = json.dumps({"bodies": bodies_of(a.file)}, indent=1)
+        Path(a.out).write_text(t + "\n") if a.out else print(t)
+        return 0
+    if a.do == "compare":
+        res = compare(bodies_of(a.old), bodies_of(a.new), a.tol)
+        bad = judge(res, json.loads(Path(a.changes).read_text()) if a.changes else {})
+        print(json.dumps(res, indent=1))
+        print("\n".join(["FAIL"] + bad) if bad else f"OK: {res['same']} bodies in place, {len(res['added'])} added")
+        return 1 if bad else 0
+    if a.do == "motion":
+        before = bodies_of(a.file)
+        jl, cl = run_script([{"command": "joint.list", "params": {}}, {"command": "component.list", "params": {}}], a.file)
+        absent = absent_joints(jl, cl["components"])
+        jl["floating"] = really_floating(jl, absent)
+        for j in jl["joints"]:
+            j["suppressed"] = j.get("suppressed") or j["id"] in absent
+        bad = [f"{k}: {json.dumps(jl[k])[:400]}" for k in ("conflicts", "errors", "floating") if jl.get(k)]
+        mv = moving(jl)
+        off = [str(j.get("name")) for j in jl["joints"] if j.get("suppressed")]
+        if off:
+            print(f"note: {len(off)} joints are suppressed in this configuration, not driven: " + ", ".join(off[:12]) + (" ..." if len(off) > 12 else ""))
+        if not mv:
+            bad.append("no moving joints")
+        loose = loose_parts(jl.get("dof", []), empty_occurrences(cl["components"]))
+        if loose:
+            bad.append(f"{len(loose)} parts not held: occurrences {[d['occurrence'] for d in loose][:30]}")
+        driven = {l.get("b") for l in jl.get("links", []) if not isinstance(l.get("b"), dict)}
+        cmds, what = [], []
+        for j in mv:
+            if j["id"] in driven or j.get("name") in driven:
+                continue
+            vals = j.get("values") or []
+            for i, v in enumerate(vals):
+                if not v.get("limits") or None in v["limits"]:
+                    print(f"note: {j.get('name')} {v.get('name')} has no limits, not driven"); continue
+                for to in (*v["limits"], v["value"]):
+                    all_v = [x["value"] for x in vals]; all_v[i] = to
+                    cmds.append({"command": "joint.drive", "params": {"joint": j["id"], "values": all_v}}); what.append((j.get("name"), to))
+        if cmds:
+            with temp_folder() as d:
+                f = Path(d, "after.sc")
+                r = run_script(cmds + [{"command": "file.save", "params": {"path": str(f)}}], a.file)
+                for (n, v), x in zip(what, r):
+                    print(f"{n} -> {v}: " + json.dumps({k: x[k] for k in x if k in ("moved", "reason", "value", "values", "stopped_by_loop", "stopped_by_contact")}))
+                    if any(x.get(k) for k in ("stopped_by_loop", "stopped_by_contact")):
+                        bad.append(f"{n} stopped on the way to {v}")
+                bad += judge(compare(before, bodies_of(f)), {})
+        print("\n".join(["FAIL"] + bad) if bad else "OK: every driven joint went to both ends and everything came back")
+        return 1 if bad else 0
+    if a.do == "status":
+        for m in ("m1", "m2", "m3"):
+            f = sorted(Path(a.folder).glob(f"*-{m}-*.sc"))
+            print(m, ", ".join(f"{x.name} ({x.stat().st_size/1e6:.1f} MB)" for x in f) or "-")
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (RuntimeError, subprocess.TimeoutExpired, OSError, KeyError) as e:
+        print(f"cad-check: {e}", file=sys.stderr); sys.exit(2)

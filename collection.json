@@ -1,0 +1,15 @@
+{
+  "name": "3D printer collection",
+  "repo_url": "https://github.com/printermuseum/archives",
+  "site": "https://raykholo.github.io/printer-simulations/",
+  "tool_repo_url": "https://github.com/printermuseum/simulations",
+  "simulators_url": "https://github.com/printermuseum/printer-simulators",
+  "layout": {
+    "printer": "brands/{brand}/{machine}",
+    "model": "model",
+    "simulation": "simulation",
+    "prints": "prints"
+  },
+  "confirmed": true,
+  "note": "The one place for addresses and folder names. After a change run: python3 make/generate.py"
+}
