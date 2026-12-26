@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""How long a G-code file really takes on one machine, from that machine's own settings.
+
+  print-time FILE.gcode --klipper printer.cfg      Klipper's own planner code with the limits in printer.cfg
+  print-time FILE.gcode --marlin  m503.txt         Marlin's planner rules with the machine's own answer to M503
+
+Only the moves are counted: homing, probing, heating and macros such as START_PRINT come on top.
+Not covered: M204/M205/SET_VELOCITY_LIMIT inside the file, arcs (G2/G3), deltas. It stops when it meets one that matters.
+"""
+import argparse,re,sys,os
+sys.path.insert(0,os.path.dirname(os.path.realpath(__file__)))
+a=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument("file"); g=a.add_mutually_exclusive_group(required=True); g.add_argument("--klipper"); g.add_argument("--marlin"); o=a.parse_args()
+lines=open(o.file,errors="replace").read().split("\n")
+bad=sorted({m[1] for l in lines if (m:=re.match(r"(G2|G3|M20[1345]|M566|SET_VELOCITY_LIMIT)\b",l))})
+if bad: sys.exit("the file holds "+", ".join(bad)+": not covered, the answer would be wrong")
+if o.klipper:
+    import klipper_plan as k; L=k.limits(o.klipper); t=sum(k.estimate(lines,L)); say=L
+else:
+    import marlin_plan as m; P=m.settings(open(o.marlin,errors="replace").read().split("\n"))
+    miss=[x for x in("amax","vmax","P") if not P.get(x)]
+    if miss or not(P["J"] or P.get("jerk")): sys.exit("that file isn't a full M503 answer")
+    t=m.estimate(lines,P); say=P
+print(f"{int(t//3600)} h {int(t%3600//60)} min {t%60:.0f} s of moves ({t:.0f} s)"); print("settings used:",say)

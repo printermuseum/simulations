@@ -1,0 +1,122 @@
+{
+ "taken": {
+  "printrbot/play": "CAD, wiring and two prints work; last looks",
+  "printrbot/simple-metal": "CAD, then its own firmware",
+  "printrbot/metal-plus": "CAD",
+  "printrbot/simple-pro": "CAD",
+  "printrbot/go": "CAD",
+  "printrbot/jr": "CAD",
+  "printrbot/lc": "CAD",
+  "printrbot/simple-makers-kit": "CAD",
+  "printrbot/simple": "CAD (the 1405)",
+  "e3d/toolchanger": "CAD works in the browser; wiring and firmware next",
+  "jubilee/jubilee": "CAD",
+  "kossel/mini-kossel": "CAD",
+  "creality/ender-3": "CAD",
+  "creality/cr-10": "CAD",
+  "makerbot/cupcake-cnc": "CAD",
+  "makerbot/thing-o-matic": "CAD",
+  "ultimaker/original": "CAD",
+  "ultimaker/original-plus": "CAD",
+  "reprap/huxley": "CAD",
+  "reprap/mendel": "CAD",
+  "prusa/mk2s": "test run of this kit",
+  "voron/v0": "CAD from the Fusion files",
+  "voron/v0-1": "CAD from the Fusion files",
+  "voron/v0-2": "CAD from the Fusion files",
+  "voron/v1-6": "CAD from the Fusion files",
+  "voron/v1-8": "CAD from the Fusion files",
+  "voron/v2-2": "CAD from the Fusion files",
+  "voron/v2-4": "CAD from the Fusion files",
+  "voron/trident": "CAD from the Fusion files",
+  "voron/switchwire": "CAD from the Fusion files",
+  "voron/legacy": "CAD from the Fusion files"
+ },
+ "simulate": {
+  "reprap/darwin": "The museum has the CAD with moving axes. Missing: fasteners and wiring, then the firmware of its day on a simulated board"
+ },
+ "picks": [
+  [
+   "lulzbot/taz-6",
+   "Whole machine in FreeCAD, every release folder and the parts list. 8-bit RAMBo board, Marlin"
+  ],
+  [
+   "sovol/sv08",
+   "The maker's own STEP files, one per assembly. Klipper"
+  ],
+  [
+   "seemecnc/rostock-max-v3",
+   "Whole delta printer in SolidWorks"
+  ],
+  [
+   "masturmynd/pandora",
+   "Whole machine in one 20 MB STEP file. Klipper"
+  ],
+  [
+   "rolohaun/rook-2020-scalable",
+   "Whole machine in one STEP file, public domain (CC0). Klipper"
+  ],
+  [
+   "zerog/mercury-one",
+   "Whole machine in one STEP file. Ender 5 turned CoreXY"
+  ],
+  [
+   "alexander-t-moss/hex-zero",
+   "Whole machine in one STEP file, plus its boards. Klipper"
+  ],
+  [
+   "alexyu132/encore",
+   "Small: the whole machine is 7 MB of STEP, with parts list"
+  ],
+  [
+   "reprap/fisher",
+   "Small delta, whole machine in one 26 MB STEP file. Duet"
+  ]
+ ],
+ "whole": [
+  "3d-distributed/solidcore-corexy",
+  "bcn3d/sigma-r19",
+  "bcn3d/sigmax",
+  "bq/hephestos",
+  "bq/witbox",
+  "cdaringe/cossel",
+  "brad-hill/littlerp2",
+  "masturmynd/pandoras-box",
+  "masturmynd/trident-maximus",
+  "maximilian-foerg/am8-switchwire",
+  "mobious-robotics/se1x",
+  "oshw-it/hackerbot",
+  "printcepts/babybelt-pro-v1",
+  "printcepts/babybelt-pro-v2",
+  "printcepts/babybelt-pro-v2-5",
+  "printers-for-ants/baby-legacy",
+  "printers-for-ants/micron",
+  "printers-for-ants/salad-fork",
+  "reprap/lisa-simpson",
+  "lulzbot/taz-1",
+  "lulzbot/taz-5",
+  "makershop/delta-pi",
+  "emaker/huxley",
+  "seemecnc/h2",
+  "dark-dog/ender-sw",
+  "fizzystech/ft-enderwire",
+  "printers-for-ants/crucible",
+  "rogerlz/doron-velta",
+  "triano/ender-3-pro-switchwire",
+  "zruncho3d/boxzero",
+  "zruncho3d/double-dragon",
+  "zruncho3d/f-zero",
+  "zruncho3d/tri-zero",
+  "martin-rice/wilson-ii",
+  "martin-rice/wilson",
+  "emmanuel-gilloz/foldarap-4",
+  "emmanuel-gilloz/foldarapx",
+  "sgraber/graber-i3",
+  "alexyu132/fusebox3",
+  "alexyu132/fusebox2",
+  "reprap/sli3dr",
+  "reprap/3dr",
+  "voron/v1-0",
+  "printcepts/babybelt-pro-v2-6"
+ ]
+}

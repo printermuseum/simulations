@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""tools/health [--json OUT] [--jobs N] [--timeout S] FILE.sc|DIR ...: is every row of a model whole?
+
+For each file and each configuration row: failed features by kind, features rolled back, broken cable routes, broken or
+out of date linked parts, open solids. Exit 0 = nothing found. 1 = a fault, and an answer this program does not know the
+shape of is a fault too. 2 = bad call. CLI: $SOLIDCRAFT_CLI, else solidcraft-cli on PATH.
+A row is saved as a temporary .health-*.sc beside the model (linked parts are found from there) and removed again;
+the model itself is not written.
+"""
+import argparse, collections, concurrent.futures, json, os, pathlib, re, shutil, subprocess, sys, tempfile, zipfile
+
+CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli")
+
+
+class Unknown(Exception):
+    """An answer that cannot be read. Never counts as clean."""
+
+
+def need(ok, what):
+    if not ok:
+        raise Unknown(what)
+
+
+def call(args, out, timeout):
+    nice = ["nice", "-n", "10"] if shutil.which("nice") else []
+    try:
+        p = subprocess.run([*nice, CLI, *map(str, args), "--quiet", "--allow-errors", "--json-out", str(out)],
+                           capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise Unknown(f"{args[0]} did not finish in {timeout} s")
+    need(out.exists(), f"{args[0]} gave no answer (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-400:]}")
+    try:
+        r = json.loads(out.read_text())
+    except ValueError:
+        raise Unknown(f"{args[0]} answer is not JSON")
+    need(not (isinstance(r, dict) and r.get("error")), f"{args[0]} failed: {json.dumps(r.get('error') if isinstance(r, dict) else r)[:400]}")
+    need(p.returncode == 0, f"{args[0]} exit {p.returncode}: {(p.stderr or p.stdout).strip()[-400:]}")
+    return r
+
+
+def kind_of(f):
+    """Feature type and its message with names and numbers taken out, so that like failures count together."""
+    m = f["error"]
+    if m.startswith(f["name"] + ": "):
+        m = m[len(f["name"]) + 2:]
+    m = re.sub(r"`[^`]*`|\"[^\"]*\"|'[^']*'", "X", m)
+    m = re.sub(r"\d+(\.\d+)?", "N", m)
+    return f"{f['type']}: {m[:110]}"
+
+
+def document(path):
+    try:
+        d = json.loads(zipfile.ZipFile(path).read("document.json"))
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
+        raise Unknown(f"not a readable .sc ({path.stat().st_size} bytes): {e}")
+    need(isinstance(d, dict), "document.json is not an object")
+    rows = (d.get("configs") or {}).get("rows") or []
+    need(all(isinstance(r, dict) and isinstance(r.get("name"), str) for r in rows), "configuration rows without names")
+    return [r["name"] for r in rows], len(d.get("links") or {}), len(d.get("cable_routes") or [])
+
+
+def row(path, name, n_links, n_routes, timeout):
+    res = {"row": name}
+    saved = None
+    try:
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            cmds = [{"command": "component.links", "params": {}}, {"command": "route.list", "params": {}}]
+            args = ["run", t / "s.json", "--in", path, "--results"]
+            if name is not None:
+                cmds.insert(0, {"command": "config.activate", "params": {"row": name, "reply": "short"}})
+                fd, saved = tempfile.mkstemp(prefix=".health-", suffix=".sc", dir=path.parent)
+                os.close(fd)
+                saved = pathlib.Path(saved)
+                saved.unlink()
+                args += ["--save", saved]
+            (t / "s.json").write_text(json.dumps({"commands": cmds}))
+            r = call(args, t / "o.json", timeout)
+            need(isinstance(r, list) and len(r) == len(cmds) and all(isinstance(x, dict) for x in r), "run: unexpected shape of the replies")
+            activate = r.pop(0) if name is not None else None
+            links, routes = r[0].get("links"), r[1].get("routes")
+
+            need(isinstance(links, list) and len(links) >= n_links, f"component.links: {n_links} links in the file, answer {str(r[0])[:200]}")
+            res["links"], res["broken_links"], res["stale_links"], res["missing_sources"] = len(links), [], [], []
+            for x in links:
+                need(isinstance(x, dict) and isinstance(x.get("found"), bool) and isinstance(x.get("path"), str)
+                     and (isinstance(x.get("changed"), bool) or (x.get("changed") is None and not x["found"])),
+                     f"component.links: unknown entry {str(x)[:300]}")
+                if not x["found"] and not x["path"].lower().endswith(".sc"):
+                    res["missing_sources"].append(x["path"])   # an imported STEP is stored inside; its path only says where it came from
+                elif not x["found"]:
+                    res["broken_links"].append(x["path"])
+                elif x["changed"]:
+                    res["stale_links"].append(x["path"])
+
+            need(isinstance(routes, list) and len(routes) >= n_routes, f"route.list: {n_routes} routes in the file, answer {str(r[1])[:200]}")
+            res["routes"], res["broken_routes"] = len(routes), []
+            for x in routes:
+                anchors = x.get("anchors") if isinstance(x, dict) else None
+                need(isinstance(anchors, list) and anchors and all(isinstance(a, dict) and a.get("state") in ("at", "broken") for a in anchors),
+                     f"route.list: unknown entry {str(x)[:300]}")
+                bad = collections.Counter(str(a.get("reason")) for a in anchors if a["state"] != "at")
+                if bad:
+                    res["broken_routes"].append(f"{x.get('name')}: {sum(bad.values())} of {len(anchors)} anchors broken ({', '.join(bad)})")
+
+            if activate is not None:
+                need(isinstance(activate.get("errors"), list) and isinstance(activate.get("failures", []), list), f"config.activate: no errors list: {sorted(activate)}")
+
+            e = call(["eval", saved or path], t / "e.json", timeout)
+            need(isinstance(e, dict) and isinstance(e.get("timeline"), list) and isinstance(e.get("bodies"), list), "eval: no timeline and bodies")
+            need(e["bodies"], "eval: no bodies at all")
+            kinds, res["rolled_back"], res["failed"] = {}, 0, 0
+            for f in e["timeline"]:
+                need(isinstance(f, dict) and {"error", "name", "type", "rolled_back", "suppressed"} <= f.keys() and (f["error"] is None or isinstance(f["error"], str)),
+                     f"eval: unknown timeline entry {str(f)[:200]}")
+                res["rolled_back"] += bool(f["rolled_back"])
+                if f["error"]:
+                    res["failed"] += 1
+                    k = kinds.setdefault(kind_of(f), {"count": 0, "example": f["error"][:300]})
+                    k["count"] += 1
+            res["kinds"] = dict(sorted(kinds.items(), key=lambda kv: -kv[1]["count"]))
+            need(all(isinstance(b, dict) and isinstance(b.get("closed"), bool) for b in e["bodies"]), "eval: a body without closed: true/false")
+            res["bodies"] = len(e["bodies"])
+            res["open"] = [b.get("name") for b in e["bodies"] if not b["closed"]]
+            if activate is not None:
+                said = sorted(set(map(str, activate["errors"] + activate.get("failures", []))))
+                if said and not res["failed"]:
+                    res["unknown"] = f"config.activate reports errors that eval does not: {said[0][:300]}"
+    except Unknown as e:
+        res["unknown"] = str(e)
+    except Exception as e:                                  # a fault of this program is not a clean model either
+        res["unknown"] = f"health itself failed: {type(e).__name__}: {e}"
+    finally:
+        if saved and saved.exists():
+            saved.unlink()
+    return res
+
+
+def faults(r):
+    return bool(r.get("unknown") or r.get("failed") or r.get("rolled_back") or r.get("broken_routes") or r.get("broken_links") or r.get("stale_links") or r.get("open"))
+
+
+def line(path, r):
+    if "unknown" in r and "failed" not in r:
+        return f"FAULT {path} [{r['row'] or '-'}] NOT CHECKED: {r['unknown']}"
+    s = (f"{'FAULT' if faults(r) else 'ok   '} {path} [{r['row'] or '-'}] failed {r['failed']}, rolled back {r['rolled_back']}, "
+         f"routes broken {len(r['broken_routes'])}/{r['routes']}, links broken {len(r['broken_links'])} + out of date {len(r['stale_links'])} of {r['links']}, open {len(r['open'])}/{r['bodies']}")
+    for k, v in r["kinds"].items():
+        s += f"\n        {v['count']} x {v['example']}"
+    for x in r["broken_links"][:5]:
+        s += f"\n        link not found: {x}"
+    for x in r["stale_links"][:5]:
+        s += f"\n        link changed since it was brought in: {x}"
+    if r.get("unknown"):
+        s += f"\n        {r['unknown']}"
+    return s
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("paths", nargs="+")
+    ap.add_argument("--json")
+    ap.add_argument("--jobs", type=int, default=2, choices=range(1, 5), help="SolidCraft processes at once")
+    ap.add_argument("--timeout", type=int, default=1800)
+    a = ap.parse_args()
+    if not CLI:
+        ap.error("no solidcraft-cli: set SOLIDCRAFT_CLI")
+    files = []
+    for p in map(pathlib.Path, a.paths):
+        if p.is_dir():                                      # models in the folder, not its inputs, library copies or work files
+            found = [f for f in sorted(p.rglob("*.sc")) if not any(x.startswith(".") or x in ("inputs", "kit", "work") for x in f.relative_to(p).parts)]
+            if not found:
+                ap.error(f"no .sc under {p}")
+            files += found
+        elif p.is_file():
+            files.append(p)
+        else:
+            ap.error(f"not there: {p}")
+    out, jobs = {}, []
+    for f in files:
+        f = f.resolve()
+        try:
+            rows, n_links, n_routes = document(f)
+        except Unknown as e:
+            out[str(f)] = [{"row": None, "unknown": str(e)}]
+            print(line(f, out[str(f)][0]), flush=True)
+            continue
+        out[str(f)] = []
+        jobs += [(f, name, n_links, n_routes) for name in rows or [None]]
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+        futs = {pool.submit(row, *j, a.timeout): j for j in jobs}
+        for fu in concurrent.futures.as_completed(futs):
+            f, r = futs[fu][0], fu.result()
+            out[str(f)].append(r)
+            print(line(f, r), flush=True)
+            if a.json:
+                pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
+    if a.json:
+        pathlib.Path(a.json).write_text(json.dumps(out, indent=1))
+    bad = sum(any(map(faults, rs)) for rs in out.values())
+    print(f"{len(out)} files, {bad} with faults")
+    sys.exit(1 if bad or not out else 0)
+
+
+if __name__ == "__main__":
+    main()
