@@ -6,7 +6,7 @@ Use Python 3.11+ with venv and [SolidCraft CLI](https://github.com/tangency-labs
 
 ## Start in the kit folder
 
-Give the agent absolute paths for the kit, [collection]({{repo_url}}), [simulators]({{simulators_url}}), shared parts library and private work directory. Reuse existing checkouts under any name. Run the following for CAD without a browser or administrator access. Omit both `--cad-only` flags for full setup before publication. Set CHROME to reuse a browser.
+Give the agent absolute paths for the kit, [collection]({{repo_url}}), [simulators]({{simulators_url}}), [shared parts library]({{parts_url}}) and private work directory. Reuse existing checkouts under any name. Run the following for CAD without a browser or administrator access. Omit both `--cad-only` flags for full setup before publication. Set CHROME to reuse a browser.
 
 ```
 make/setup.sh --cad-only && . make/env.sh
