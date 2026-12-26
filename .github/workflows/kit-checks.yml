@@ -1,0 +1,21 @@
+name: Kit checks
+on:
+  pull_request:
+    paths: ['make/**', 'AGENTS.md', 'collection.json', '.github/workflows/kit-checks.yml']
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 make/generate.py --check
+      - run: bash make/setup.sh --cad-only
+      - run: . make/env.sh && python3 make/check.py --cad-only --only programs
+      - run: . make/env.sh && python3 make/test_checks.py
+      - run: bash make/test_made_with.sh

@@ -1,4 +1,5 @@
 {
+  "_example": "EXAMPLE ONLY. Replace all dimensions, motion values and credit, then remove this field.",
   "title": "MACHINE NAME",
   "axes": {
     "x": {"zero": 0, "sign": 1, "dir": [1, 0, 0], "limits": [0, 200], "deg_per_mm": 9, "start": 50},

@@ -1,9 +1,11 @@
-# Stage 1: sources
+# 1. Sources
 
-Work only in your work folder. Read make/RUBRIC.md first. Never make up a size. Save scripts and results as you go, so that a stopped session loses nothing. Do not push or post anything.
+Read files.yaml and machine.yaml first. Find the assembly guide separately from the operating manual. Index CAD, drawings, layouts, parts lists, photos and firmware in SOURCES.md. Separate version, firmware build, release and page dates. Resolve mixed guide branches (mounts, wiring, bed, enclosure) before counting. Propose missing assembly links and supported corrections under the collection's rules.
 
-Printer: PRINTER, version VERSION. Find the maker's CAD (STEP or the source files), drawings, the build guide, the parts list, and photos of this exact version. Prefer the maker's own repository or site. For each file write its address, date and licence in SOURCES.md, and whether it may be published. If the licence of the CAD forbids publishing or is not stated, stop and tell the owner before building anything.
-Read the build guide page by page and look at every photo. A CAD page that refuses you is not the end: look in the collection's files.yaml, the maker's repository at the right release or branch, and archived copies. Say what you could not open. With no CAD that may be published, a model from drawings, guide and measurements is allowed; its sizes say so.
-No parts list? Count from the guide: chapter and step for each part, then count again from the photos, because text and pictures often differ. Bags hold spares: count what is fitted. A part that comes assembled is one line, with what is in it.
-Fill the parts list in NOTES.md: each part, how many, how it is known. Note what the sources disagree on, and what only a ruler on the machine can tell.
-Done when stage 1 of the rubric passes.
+**Access and rights.** Record failed URLs, status and date. Try the correct branch, release, archived copy or owner-supplied file. Check file-level terms for source, adaptations and public meshes separately. Keep unknown or forbidden inputs out of the design and exports. Stop prohibited publication. If printer CAD is unavailable or unusable, independent CAD from permitted measurements and drawings qualifies with a dimensioned baseline and terms of its own. Never trace restricted geometry. Missing required bought-part files or board layouts still block their gate.
+
+**Photo proof.** Read every step. Index its gallery in gallery.csv, including alternate branches. Run `make/tools/contact-sheet WORK/gallery.csv WORK/sheets` (paths relative to CSV). Inspect every sheet. Thumbnails and video previews only locate evidence. Open original resolution for counts and shapes, cite chapter.step#index and describe visible features. If unresolved, get another view or a timestamped full frame.
+
+**Installed counts.** Without a complete BOM, sum chapter lists by location and independently count installed parts in photos. Recount ambiguous wording from another angle, distinguish tails from locks and avoid counting the same tie in successive steps. Reconcile totals by part and chapter in NOTES.md. Exclude spares, packaging and removed parts. Count captive fasteners once. List contents and count a harness or factory assembly once unless expanded into children, then count only children. Expand to expose every screw. A hidden mirror inferred by symmetry remains unproved.
+
+Fill parts.csv using the template notes. Run `python3 make/check.py --evidence WORK/parts.csv`. Resolve missing sources before building.

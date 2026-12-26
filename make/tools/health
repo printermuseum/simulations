@@ -4,7 +4,7 @@
 For each file and each configuration row: failed features by kind, features rolled back, broken cable routes, broken or
 out of date linked parts, open solids. Exit 0 = nothing found. 1 = a fault, and an answer this program does not know the
 shape of is a fault too. 2 = bad call. CLI: $SOLIDCRAFT_CLI, else solidcraft-cli on PATH.
-A row is saved as a temporary .health-*.sc beside the model (linked parts are found from there) and removed again;
+A row is saved as a temporary health-*.sc beside the model (linked parts are found from there) and removed again;
 the model itself is not written.
 """
 import argparse, collections, concurrent.futures, json, os, pathlib, re, shutil, subprocess, sys, tempfile, zipfile
@@ -21,10 +21,12 @@ def need(ok, what):
         raise Unknown(what)
 
 
-def call(args, out, timeout):
+def call(args, out, timeout, cwd):
+    # Keep linked files relative to their design, including on remote CLIs.
+    args = [os.path.relpath(x, cwd) if isinstance(x, pathlib.Path) else x for x in args]
     nice = ["nice", "-n", "10"] if shutil.which("nice") else []
     try:
-        p = subprocess.run([*nice, CLI, *map(str, args), "--quiet", "--allow-errors", "--json-out", str(out)],
+        p = subprocess.run([*nice, CLI, *map(str, args), "--quiet", "--allow-errors", "--json-out", os.path.relpath(out, cwd)], cwd=cwd,
                            capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise Unknown(f"{args[0]} did not finish in {timeout} s")
@@ -63,19 +65,19 @@ def row(path, name, n_links, n_routes, timeout):
     res = {"row": name}
     saved = None
     try:
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(dir=os.getenv("CAD_WORK_DIR")) as t:
             t = pathlib.Path(t)
             cmds = [{"command": "component.links", "params": {}}, {"command": "route.list", "params": {}}]
             args = ["run", t / "s.json", "--in", path, "--results"]
             if name is not None:
                 cmds.insert(0, {"command": "config.activate", "params": {"row": name, "reply": "short"}})
-                fd, saved = tempfile.mkstemp(prefix=".health-", suffix=".sc", dir=path.parent)
+                fd, saved = tempfile.mkstemp(prefix="health-", suffix=".sc", dir=path.parent)
                 os.close(fd)
                 saved = pathlib.Path(saved)
                 saved.unlink()
                 args += ["--save", saved]
             (t / "s.json").write_text(json.dumps({"commands": cmds}))
-            r = call(args, t / "o.json", timeout)
+            r = call(args, t / "o.json", timeout, path.parent)
             need(isinstance(r, list) and len(r) == len(cmds) and all(isinstance(x, dict) for x in r), "run: unexpected shape of the replies")
             activate = r.pop(0) if name is not None else None
             links, routes = r[0].get("links"), r[1].get("routes")
@@ -106,7 +108,7 @@ def row(path, name, n_links, n_routes, timeout):
             if activate is not None:
                 need(isinstance(activate.get("errors"), list) and isinstance(activate.get("failures", []), list), f"config.activate: no errors list: {sorted(activate)}")
 
-            e = call(["eval", saved or path], t / "e.json", timeout)
+            e = call(["eval", saved or path], t / "e.json", timeout, path.parent)
             need(isinstance(e, dict) and isinstance(e.get("timeline"), list) and isinstance(e.get("bodies"), list), "eval: no timeline and bodies")
             need(e["bodies"], "eval: no bodies at all")
             kinds, res["rolled_back"], res["failed"] = {}, 0, 0
@@ -161,7 +163,7 @@ def main():
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--json")
     ap.add_argument("--jobs", type=int, default=2, choices=range(1, 5), help="SolidCraft processes at once")
-    ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--timeout", type=int, default=int(os.getenv("CAD_CHECK_TIMEOUT", "1800")))
     a = ap.parse_args()
     if not CLI:
         ap.error("no solidcraft-cli: set SOLIDCRAFT_CLI")
