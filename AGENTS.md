@@ -16,9 +16,16 @@ The collection has its own rules: read its `CONTRIBUTING.md`, `AGENTS.md` if it 
 
 **Opus 5.6 or Astra 6.3 on high, with a second AI checking the work.** If you are another model or at a lower effort, tell the owner before you start: that is not tested by us.
 
-## Which printer
+## Pick it and claim it
 
-`PRINTERS.md` says what is being worked on and what is free. If the owner named none, offer three free ones with whole-machine CAD. Read the comments on the "Who is making which printer" issue (https://github.com/printermuseum/simulations/issues/1) too. Give the owner one line to post there. As soon as there is a first good file, prepare a draft pull request with it; CAD and simulation are two pull requests, CAD first.
+Do this before any other work. Post in the owner's name only after showing the exact text and getting a yes.
+
+1. **Pick.** `PRINTERS.md` says what is free. If the owner named no printer, offer three free ones with whole-machine CAD. A printer with CAD may still need its simulation, wiring or board.
+2. **Look.** Read the table and every comment on [the issue](https://github.com/printermuseum/simulations/issues/1), and the open pull requests of the collection. Taken in the last few days: offer another one, or ask there to share it. The first comment has it.
+3. **Claim.** One comment there: "Taking PRINTER, VERSION: CAD" (or simulation, wiring, board). That is all, no form. If the owner said yes and `gh` is signed in: `gh issue comment 1 -R printermuseum/simulations --body "..."`. Else give the owner the line and the link. No answer from the owner: go on, and put the unposted claim at the top of QUESTIONS.md.
+4. **Show.** With the first good file, prepare a draft pull request in the collection, from a fork under the owner's own account, with "Allow edits by maintainers" on. Title: "PRINTER: CAD" or "PRINTER: simulation". Push to it after each step and say in its text which steps are done.
+5. **Two pull requests.** CAD first (parts, motion, wiring), then the simulation. Good CAD does not wait for its firmware.
+6. **Keep it or let go.** A claim holds a few days. Longer: one comment with what is done. Stopping: comment what is done, what is missing and where the files are, and leave the draft open for the next one.
 
 ## Ask the owner, once, then work
 

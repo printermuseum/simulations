@@ -1,5 +1,7 @@
 # 1. Sources
 
+Before anything else: is this printer claimed for the owner? If not, do "Pick it and claim it" in AGENTS.md.
+
 Read files.yaml and machine.yaml first. Find the assembly guide separately from the operating manual. Index CAD, drawings, layouts, parts lists, photos and firmware in SOURCES.md. Separate version, firmware build, release and page dates. Resolve mixed guide branches (mounts, wiring, bed, enclosure) before counting. Propose missing assembly links and supported corrections under the collection's rules.
 
 **Access and rights.** Record failed URLs, status and date. Try the correct branch, release, archived copy or owner-supplied file. Check file-level terms for source, adaptations and public meshes separately. Keep unknown or forbidden inputs out of the design and exports. Stop prohibited publication. If printer CAD is unavailable or unusable, independent CAD from permitted measurements and drawings qualifies with a dimensioned baseline and terms of its own. Never trace restricted geometry. Missing required bought-part files or board layouts still block their gate.
