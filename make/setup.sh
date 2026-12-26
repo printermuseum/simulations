@@ -16,8 +16,13 @@ chrome=${CHROME:-}
 if [ "${1:-}" != --cad-only ]; then
   node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 18 ? 1 : 0)' || { echo "Node 18+ required"; exit 1; }
   npm install --no-audit --no-fund --silent
+  if [ -z "$chrome" ] && ! PLAYWRIGHT_BROWSERS_PATH=$M/.browsers npx playwright-core install chromium-headless-shell; then
+    # no build for this system: use a browser that is already here
+    for b in google-chrome google-chrome-stable chromium chromium-browser; do chrome=$(command -v "$b") && break; done || true
+    [ -n "$chrome" ] || { echo "No browser could be downloaded for this system. Install Chrome or Chromium and run:  CHROME=/path/to/chrome make/setup.sh"; exit 1; }
+    echo "Using $chrome"
+  fi
   if [ -z "$chrome" ]; then
-    PLAYWRIGHT_BROWSERS_PATH=$M/.browsers npx playwright-core install chromium-headless-shell
     chrome=$(find "$M/.browsers" -type f \( -name headless_shell -o -name chrome-headless-shell \) | head -1)
     [ -n "$chrome" ] || { echo "no browser after the download"; exit 1; }
     "$chrome" --version >/dev/null 2>&1 || echo "The browser needs system libraries. Run once:  (cd $M && sudo npx playwright-core install-deps chromium-headless-shell)"
