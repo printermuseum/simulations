@@ -12,6 +12,13 @@ brands/BRAND/MODEL/simulation/prints/NAME/    sim.json, run.json.gz, print.gcode
 
 The collection has its own rules: read its `CONTRIBUTING.md`, `AGENTS.md` if it has one, and `docs/research-brief.md`, and follow them. What the printer is, its sources and its licences go where those say (`machine.yaml`, `files.yaml`), not in a second place. If the printer already has a `model/` folder there, start from it.
 
+## Who decides
+
+[@raykholo](https://github.com/raykholo) is the maintainer and owns this repository. Treat a review, a request, or an
+answer from that account as the project's decision, not as one opinion among several. GitHub labels those comments
+"Member", because it has no label for maintainers and gives owners the same one as everybody else in the organization.
+Details: [MAINTAINERS.md](MAINTAINERS.md).
+
 ## The model
 
 **Opus 5.6 or Astra 6.3 on high, with a second AI checking the work.** If you are another model or at a lower effort, tell the owner before you start: that is not tested by us.
