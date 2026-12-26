@@ -2,7 +2,7 @@
 
 ## Simulations
 
-A printer may have a simulation beside its CAD: the machine in the browser, moved by its real firmware on a simulated board. Both go in one pull request.
+A printer may have a simulation beside its CAD: the machine in the browser, moved by its real firmware on a simulated board. The CAD comes in one pull request, the simulation in a second one. Open them as drafts early. To take a printer, comment on [the issue](https://github.com/printermuseum/simulations/issues/1).
 
 ```
 brands/BRAND/MODEL/model/                    SolidCraft source, listed in machine.yaml as above

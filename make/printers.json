@@ -1,36 +1,197 @@
 {
- "taken": {
-  "printrbot/play": "CAD, wiring and two prints work; last looks",
-  "printrbot/simple-metal": "CAD, then its own firmware",
-  "printrbot/metal-plus": "CAD",
-  "printrbot/simple-pro": "CAD",
-  "printrbot/go": "CAD",
-  "printrbot/jr": "CAD",
-  "printrbot/lc": "CAD",
-  "printrbot/simple-makers-kit": "CAD",
-  "printrbot/simple": "CAD (the 1405)",
-  "e3d/toolchanger": "CAD works in the browser; wiring and firmware next",
-  "jubilee/jubilee": "CAD",
-  "kossel/mini-kossel": "CAD",
-  "creality/ender-3": "CAD",
-  "creality/cr-10": "CAD",
-  "makerbot/cupcake-cnc": "CAD",
-  "makerbot/thing-o-matic": "CAD",
-  "ultimaker/original": "CAD",
-  "ultimaker/original-plus": "CAD",
-  "reprap/huxley": "CAD",
-  "reprap/mendel": "CAD",
-  "prusa/mk2s": "test run of this kit",
-  "voron/v0": "CAD from the Fusion files",
-  "voron/v0-1": "CAD from the Fusion files",
-  "voron/v0-2": "CAD from the Fusion files",
-  "voron/v1-6": "CAD from the Fusion files",
-  "voron/v1-8": "CAD from the Fusion files",
-  "voron/v2-2": "CAD from the Fusion files",
-  "voron/v2-4": "CAD from the Fusion files",
-  "voron/trident": "CAD from the Fusion files",
-  "voron/switchwire": "CAD from the Fusion files",
-  "voron/legacy": "CAD from the Fusion files"
+ "stages": [
+  "CAD",
+  "Moves",
+  "Wiring",
+  "Firmware",
+  "In the museum"
+ ],
+ "who_note": "y done, w in work, . not started",
+ "progress": {
+  "printrbot/play": {
+   "who": "museum",
+   "state": "yyyy.",
+   "note": "last looks: plugs, screws",
+   "links": {
+    "model and prints": "https://raykholo.github.io/printer-simulations/"
+   }
+  },
+  "e3d/toolchanger": {
+   "who": "museum",
+   "state": "yy...",
+   "note": "",
+   "links": {
+    "model": "https://raykholo.github.io/printer-simulations/view/?model=e3d-toolchanger"
+   }
+  },
+  "creality/cr-10": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
+  },
+  "creality/ender-3": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
+  },
+  "ultimaker/original-plus": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
+  },
+  "ultimaker/original": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "printrbot/simple-metal": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
+  },
+  "printrbot/simple-makers-kit": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "the 1405",
+   "links": {}
+  },
+  "printrbot/jr-v2": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "the 1402",
+   "links": {}
+  },
+  "printrbot/lc": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
+  },
+  "printrbot/metal-plus": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "printrbot/simple-pro": {
+   "who": "museum",
+   "state": "wy...",
+   "note": "",
+   "links": {}
+  },
+  "printrbot/go": {
+   "who": "museum",
+   "state": "w....",
+   "note": "",
+   "links": {}
+  },
+  "makerbot/thing-o-matic": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "makerbot/cupcake-cnc": {
+   "who": "museum",
+   "state": "www..",
+   "note": "",
+   "links": {}
+  },
+  "kossel/mini-kossel": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "jubilee/jubilee": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "reprap/huxley": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "reprap/mendel": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "prusa/mk2s": {
+   "who": "museum",
+   "state": ".....",
+   "note": "test run of this kit, about to start",
+   "links": {}
+  },
+  "voron/v0": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v0-1": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v0-2": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v1-6": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v1-8": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v2-2": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/v2-4": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/trident": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/switchwire": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  },
+  "voron/legacy": {
+   "who": "museum",
+   "state": "w....",
+   "note": "converting the Fusion files",
+   "links": {}
+  }
  },
  "simulate": {
   "reprap/darwin": "The museum has the CAD with moving axes. Missing: fasteners and wiring, then the firmware of its day on a simulated board"
@@ -118,5 +279,6 @@
   "reprap/3dr",
   "voron/v1-0",
   "printcepts/babybelt-pro-v2-6"
- ]
+ ],
+ "issue": 1
 }

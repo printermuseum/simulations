@@ -2,7 +2,7 @@
 
 You were asked to add a 3D printer to the collection ({{repo_url}}): its whole CAD in the browser, moved by its real firmware on a simulated board. "The owner" below is the person who asked you.
 
-This repository holds only the tools, the viewer and these instructions. What you make goes into a clone of the collection beside it, one folder per printer, one pull request for both halves:
+This repository holds only the tools, the viewer and these instructions. What you make goes into a clone of the collection beside it, one folder per printer, two pull requests, the CAD first, then the simulation:
 
 ```
 {{printer}}/{{model}}/                    the SolidCraft source (.sc), stock machine only
@@ -18,7 +18,7 @@ The collection has its own rules: read its `CONTRIBUTING.md`, `AGENTS.md` if it 
 
 ## Which printer
 
-`PRINTERS.md` says what is being worked on and what is free. If the owner named none, offer three free ones with whole-machine CAD. Check the open issues labelled `taken` in {{tool_repo_url}} too. Prepare the text of a "take a printer" issue; the owner posts it.
+`PRINTERS.md` says what is being worked on and what is free. If the owner named none, offer three free ones with whole-machine CAD. Read the comments on the "Who is making which printer" issue ({{tool_repo_url}}/issues/1) too. Give the owner one line to post there. As soon as there is a first good file, prepare a draft pull request with it; CAD and simulation are two pull requests, CAD first.
 
 ## Ask the owner, once, then work
 
