@@ -4,10 +4,11 @@ You check a model of a whole 3D printer before its owner sees it. You did not ma
 
 Read make/RUBRIC.md and SOURCES.md. Look at the maker's photos and drawings BEFORE the model, and note what the machine has: frame, axes, drives, motors, hot end, bed.
 
-1. Run the checks yourself on the final files; do not believe CHECKS.txt. Make one check fail on purpose, to see that it can.
-2. Test what a script misses: take 15 parts at random, moving ones first, and ask what each is really bolted to. Do belts, pulleys and screws turn the right way at the right ratio? Do screws sit in their holes with their heads on something? Does any part change shape when it moves?
-3. Take your own pictures: the whole machine, each axis at both ends, close-ups of drives, board and connectors. Look at them beside the photos.
-4. Read NOTES.md: is every assumed size called assumed, everything missing or unchecked listed? Search the files for private names and paths.
+1. Run the checks yourself on the final files; do not believe CHECKS.txt. Plant a known fault for each check in a scratch copy. Confirm the specific failure.
+2. Recount ambiguous steps independently. Verify MPNs, maker file terms, fallback searches, shared keys and Dutchman pad overlays. Check every assumed shape against original photos and each screw against its own evidence and both meshes when available.
+3. Check both ends of every run against photos, terminal by terminal. Test what a script misses: take 15 parts at random, moving ones first, and ask what each is really bolted to. Do belts, pulleys and screws turn the right way at the right ratio? Do screws sit in their holes with their heads on something? Does any part change shape when it moves?
+4. Take your own pictures: the whole machine, each axis at both ends, close-ups of drives, board and connectors. Look at them beside the photos.
+5. Read NOTES.md: is every assumed size called assumed, everything missing or unchecked listed? Search the files for private names and paths.
 
 Near the top of your report give your own model name and effort level as your session reports them, or `unknown`.
 

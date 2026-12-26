@@ -21,7 +21,7 @@ LIMIT = int(os.environ.get("CAD_CHECK_TIMEOUT", "7200"))
 
 
 def temp_folder():
-    d = Path.cwd() / ".work/cad-check"
+    d = Path(os.getenv("CAD_WORK_DIR", "work")) / "cad-check"
     d.mkdir(parents=True, exist_ok=True)
     return tempfile.TemporaryDirectory(dir=d)
 
@@ -55,7 +55,7 @@ def bodies_of(path):
     with temp_folder() as d:
         o = Path(d, "e.json")
         rc, err = cli(["eval", str(path), "--json-out", str(o), "--quiet", "--allow-errors"])
-        if not o.exists():
+        if rc or not o.exists():
             raise RuntimeError(err[-1500:] or f"solidcraft-cli gave {rc}")
         e = json.loads(o.read_text())
     return slim(e)

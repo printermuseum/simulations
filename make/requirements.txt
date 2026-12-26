@@ -6,3 +6,7 @@ networkx
 scipy
 rtree
 shapely
+# guide contact sheets
+Pillow>=10
+# printer list
+PyYAML

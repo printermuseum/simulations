@@ -117,13 +117,33 @@ def in_one_file(base):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True)
+    group = ap.add_mutually_exclusive_group(required=True)
+    group.add_argument("--base")
+    group.add_argument("--draft", type=Path, metavar="SIMULATION",
+                       help="check an uncommitted simulation and all prints without Git or attestation")
     ap.add_argument("--event")
     ap.add_argument("--body")
     a = ap.parse_args()
-    try: todo = in_one_file(a.base) if Path("simulations.json").exists() else per_printer(a.base)
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        print(f"::error::the list of models cannot be read: {type(e).__name__}"); return 1
+    if a.draft:
+        layout = json.loads((Path(__file__).resolve().parents[1] / "collection.json").read_text())["layout"]
+        prints = a.draft / layout["prints"]
+        files = [a.draft / "machine.json"]
+        if prints.is_dir():
+            files.extend(d / "sim.json" for d in prints.iterdir() if d.is_dir())
+        if len(files) < 2:
+            print("missing print directory")
+            return 1
+        todo = []
+        for f in files:
+            try:
+                entry = json.loads(f.read_text())
+            except (OSError, ValueError):
+                entry = {}
+            todo.append((str(f), entry if isinstance(entry, dict) else {}))
+    else:
+        try: todo = in_one_file(a.base) if Path("simulations.json").exists() else per_printer(a.base)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"::error::the list of models cannot be read: {type(e).__name__}"); return 1
     bad = judged = 0
     clean = lambda s: s.replace("%", "%25").replace("\r", " ").replace("\n", " ")
     for label, entry in todo:
@@ -136,6 +156,8 @@ def main():
         if not miss: print(f"ok {label}: made_with is complete")
     if not judged:
         print("no model or print is added or changed: nothing to attest"); return 0
+    if a.draft:
+        return int(bool(bad))
     text = ""
     event = json.load(open(a.event)) if a.event else {}
     if a.body: text = open(a.body).read()

@@ -1,7 +1,5 @@
-# Stage 3: assembly
+# 3. Assembly
 
-Work only in your work folder. Read make/RUBRIC.md first. Never make up a size. Save scripts and results as you go, so that a stopped session loses nothing. Do not push or post anything.
+Ground one frame. Join each part to its real support, with official variants as configurations. For every screw identify its location, diameter, length, head and drive from its own guide step or photo. Never copy the neighbour. Check orientation, engagement and the actual recess on each head.
 
-Put every part in place and join it to the part it is really fastened to. One grounded part, the frame. Screws and nuts go with the part they hold. Official variants are configurations of one file. Nothing of the maker's file is lost or moved: make/tools/cad-check compare, and list any part you had to move, with the reason and distance.
-Run make/tools/overlap-check over the whole machine, in groups, until nothing is OPEN. List each contact with its reason. Run make/tools/health.
-Every file is made by a script in build/ from the file before it. Done when stage 3 passes.
+Compare against the saved baseline with cad-check compare. Explain intentional changes with distances. Run health and overlap-check on the whole assembly to zero OPEN, explaining every overlap. Check counts and shapes with `python3 make/check.py --glb ASSEMBLY.glb --evidence WORK/parts.csv`.

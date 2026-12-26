@@ -26,6 +26,7 @@ except ImportError:
     os.execv(VENV, [str(VENV), __file__, *sys.argv[1:]])
 
 CLI = os.environ.get("SOLIDCRAFT_CLI") or str(HERE / "sc")
+LIMIT = int(os.getenv("CAD_CHECK_TIMEOUT", "1800"))
 WORKERS = int(os.environ.get("OVERLAP_CHECK_WORKERS", "1"))
 
 
@@ -81,7 +82,7 @@ def judge(a, b, chord):
 def by_mesh(folder, design, pairs, chord):
     """Answers each pair from meshes; tries again four times finer where a mesh can't be trusted."""
     answers, todo = {}, list(pairs)
-    volumes = {b["name"]: b.get("volume_mm3") for b in run(folder, "measure", [{"command": "inspect.measure", "params": {"bodies": sorted({n for p in pairs for n in p})}}], design, 1800)[0]["bodies"]}
+    volumes = {b["name"]: b.get("volume_mm3") for b in run(folder, "measure", [{"command": "inspect.measure", "params": {"bodies": sorted({n for p in pairs for n in p})}}], design, LIMIT)[0]["bodies"]}
     for step, c in enumerate((chord, chord / 4)):
         if not todo:
             break
@@ -94,7 +95,7 @@ def by_mesh(folder, design, pairs, chord):
             cmds = [{"command": "file.export", "params": {"path": files[n], "bodies": [n], "chord": c, "curved_faces": "chord", "flat_faces": "compact"}} for n in part]
             try:
                 if part:
-                    run(folder, f"stl{step}-{k}", cmds, design, 1800)
+                    run(folder, f"stl{step}-{k}", cmds, design, LIMIT)
             except (RuntimeError, subprocess.TimeoutExpired) as e:
                 for n in part:
                     if not Path(folder, files[n]).exists():
@@ -130,13 +131,13 @@ def main(argv=None):
     p.add_argument("--chord", type=float, default=0.01)
     p.add_argument("--out", type=Path)
     a = p.parse_args(argv)
-    base = Path.cwd() / ".work/overlap"
+    base = Path(os.getenv("CAD_WORK_DIR", "work")) / "overlap"
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base) as d:
         design = Path(d, "design" + a.design.suffix)
         shutil.copy(a.design, design)
         if a.row:   # switching versions costs half a minute: once here, not in every run
-            run(d, "row", [{"command": "config.activate", "params": {"row": a.row}}, {"command": "file.save", "params": {"path": "row.sc"}}], design, 1800)
+            run(d, "row", [{"command": "config.activate", "params": {"row": a.row}}, {"command": "file.save", "params": {"path": "row.sc"}}], design, LIMIT)
             design = Path(d, "row.sc")
         rows, open_pairs = [], []
         if a.pairs:
@@ -146,7 +147,7 @@ def main(argv=None):
             if a.bodies:
                 q["bodies"] = a.bodies
                 q["against"] = a.against if a.against and a.against != ["*"] else "*"
-            r = run(d, "exact", [{"command": "inspect.interference", "params": q}], design, a.budget + 1800)[0]
+            r = run(d, "exact", [{"command": "inspect.interference", "params": q}], design, a.budget + LIMIT)[0]
             rows = [{"a": x["a"], "b": x["b"], "answer": "overlap", "volume_mm3": round(x["volume_mm3"], 4), "method": "exact", "intent": x.get("intent")} for x in r["interferences"]]
             open_pairs = [(x["a"], x["b"]) for x in r["unchecked"]]
             if r["pairs_not_checked"] > len(open_pairs):

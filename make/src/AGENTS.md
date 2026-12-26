@@ -26,7 +26,7 @@ The collection has its own rules: read its `CONTRIBUTING.md`, `AGENTS.md` if it 
 2. Do they have one here? If yes: photos, and measurements you may ask for later. Never ask for what a public source already says.
 3. Which firmware should move it: the maker's own file, or their own (then ask for the config folder; remove names, addresses and passwords before anything is published).
 
-**Nobody answers?** Go on with: the stock machine, its newest revision that has open files, the maker's own firmware, nobody has one here. Write each such choice in `NOTES.md` under "Chosen without the owner".
+**Nobody answers?** For a named machine use stock equipment, the newest revision with open files within the requested version, maker firmware and no physical unit unless supplied. Record choices under “Chosen without the owner” in NOTES.md. Put notices and unanswered questions in WORK/QUESTIONS.md. Use `unknown` for unavailable effort. If no independent reader is available, mark review pending and hand off at that checkpoint.
 
 Ask nothing else up front. Later, ask only when a choice changes the result and no source settles it. Put the questions in one list and go on with everything that does not depend on them.
 
@@ -34,13 +34,11 @@ The addresses and folder names are in `collection.json`; take them from there, n
 
 ## Before the first step
 
-```
-make/setup.sh && . make/env.sh && python3 make/check.py
-```
+Use the paths and setup in make/GUIDE.md. While collection.json is unconfirmed, inspect the local tree or the repository tree and raw rules, machine.yaml and files.yaml at a recorded commit before cloning. Verify the layout. Clone only missing repositories from the configured URLs.
 
-Fix every MISSING line. Then read `make/RUBRIC.md` (what counts), and from SolidCraft itself: `solidcraft-cli skill solidcraft-mechanisms SKILL.md`, then `reference.md`, and the same for `solidcraft-modeling`.
+Copy make/template/* into a private WORK directory outside the checkouts. Save scripts in build/ and real commands and outputs in CHECKS.txt. Initialise Git there and commit each step where permitted. With read-only Git, use numbered file snapshots and a hash list instead, including untracked work. Verify handoff contents. Keep downloads private. Prepare the collection changes on a new branch when Git is writable.
 
-Clone the collection beside this repository (`git clone {{repo_url}} ../{{repo_dir}}`). Make a work folder outside both (`../work/PRINTER/`), copy `make/template/*` into it, and `git init` there. Commit after every step. Downloaded files stay in that folder and never enter the collection unless their licence allows it.
+Fix every MISSING line. Read make/RUBRIC.md, then use make/tools/sc skill NAME FILE for solidcraft-mechanisms and solidcraft-modeling, each SKILL.md then reference.md.
 
 ## Steps, in order
 
@@ -48,8 +46,8 @@ Each step has a prompt in `make/prompts/` that says it in full, and a stage in `
 
 | # | Step | Prompt | Comes out |
 |---|---|---|---|
-| 1 | Sources: maker's CAD, drawings, build guide, parts list, photos, licences. **Stop if the licence forbids publishing** and say so | `01-sources.md` | `SOURCES.md`, the parts list in `NOTES.md` |
-| 2 | Parts: every part with its real shape | `02-parts.md` | `parts/*.sc`, the imported maker's file |
+| 1 | Sources: maker's CAD, drawings, build guide, parts list, photos, licences. Check access and rights separately | `01-sources.md` | `SOURCES.md`, `parts.csv`, `gallery.csv` |
+| 2 | Parts: every part with its real shape | `02-parts.md` | shared library, baseline CAD |
 | 3 | Assembly: in place, joined to what it is bolted to, every fastener | `03-assembly.md` | `PRINTER-assembly.sc` |
 | 4 | Motion: axes, screws, belts, pulleys at true ratios; limits where parts meet | `04-motion.md` | `PRINTER-moves.sc` |
 | 5 | Wiring: every wire from connector to connector; cables between moving parts solved over the travel | `05-wiring.md` | `PRINTER-wired.sc` |
@@ -66,10 +64,10 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 - A bought part is never a plain block or cylinder. Find its exact manufacturer part number (parts list, board layout, marking, pads matched to the datasheet) and use the maker's own 3D file. Follow the site's terms. Draw it from the datasheet only when there is no file.
 - Every single screw is looked up: size, length, head and drive (Phillips, hex socket, slot), each with its guide step or photo. Never carry one over from its neighbour. Not visible: `not known`, on the list for the owner. Standard screws and nuts are SolidCraft's own `parts.fastener`, and the drive must show in the browser model.
 - Circuit boards come from the maker's layout files with Dutchman Electronics (https://github.com/dutchman-cad/dutchman-electronics): `dutchman-electronics read BOARD --out DIR --copper outer --mask conformal` gives copper, solder mask, lettering and plated holes. Then put the real connectors on.
-- A maker's STEP file is where the work starts, not a finished model. It is dead shapes: no joints, usually no threads, wires or belts, bought parts simplified, screws missing. Rebuild it in SolidCraft: real parts in place of simplified ones, every fastener, joints, wiring, colours.
-- What is on the end of each wire is looked up, one end at a time. The plug is often not the one that matches the board's header: many motors come with plain black Dupont housings pushed onto a white KK header. Look at the photo.
+- Treat maker STEP as a starting point. Replace simplified parts and add missing fasteners, joints, threads, belts, wiring and colours.
+- Identify each wire end independently from photos. A black Dupont housing may sit on a white KK header.
 - Soft and small shapes (feet, grommets, sleeves, ties) are looked up in a photo like everything else.
-- A part used twice is one library file that the design links to, not a copy.
+- Link all reusable parts to one shared library across printers, including feet, plugs and fans.
 - Threads are rendered on the face of the shaft or hole, never cut.
 - Every file is made by a saved script from the file before it, so it can be rebuilt.
 - A check counts only after you have seen it fail on a known fault. An answer you cannot read is a failure.
@@ -86,7 +84,7 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 | `make/tools/cad-check` | `import`, `measure`, `compare` (nothing lost or moved), `motion` (both ends and back) |
 | `make/tools/overlap-check` | every overlapping pair, none left unanswered |
 | `make/tools/health` | every configuration: no failed feature, broken route, missing link or open solid |
-| `make/tools/plain-parts` | bought parts that are only a box or a cylinder, from a GLB export |
+| `make/tools/plain-parts` | GLB shapes, screw drives and nut geometry |
 | `make/tools/links.py` | files a design links to, and whether they are there |
 | `tools/poses.py`, `finer.py`, `build_model.py` | the viewer's model from the design (see `ADDING.md`) |
 | `tools/cables.py`, `clear_view.py` | bending cables; what hides the nozzle |
@@ -96,7 +94,6 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 | {{simulators_url}} | the simulators that run the firmware |
 
 `tools/leds.py` (LEDs that light during a run) needs board data that is not published yet. Skip it.
-There is no shared library of parts published yet: draw the parts yourself, from datasheets and drawings, and use SolidCraft's own `parts.fastener` for screws, nuts, washers and bearings.
 
 ## Say how it was made
 
@@ -113,9 +110,9 @@ Every model you add gets `made_with` in its `{{simulation}}/machine.json`, every
 - The checker's own report names its model and effort. A list, when more than one model built or checked.
 - Work a person did without AI is allowed: say what in `by_hand`.
 - Leave the tick boxes in the pull request empty. Only the person ticks them.
-- In the collection clone, `python3 ../{{tool_dir}}/make/check_made_with.py --base main --body PR.md` checks it before you hand over (commit first).
+- Before handoff run `python3 make/check_made_with.py --draft SIMULATION` from the kit. The committed PR check also requires the owner’s tick and maintainer edits.
 
 ## When to stop
 
 Stop when every gate in `make/RUBRIC.md` passes, a second reader has passed the result, and the pull request is prepared locally. Give the owner: the score per stage, what is assumed, what is missing, and pictures.
-Stop earlier only when the licence forbids publishing, or a needed source or decision is missing and nothing else is left to do. Name it in one sentence.
+At an early stop leave a stage score and gate table, the blocker and next action, QUESTIONS.md, source index with blocked URLs and retry commands, inventory, proof files and check logs. Mark untested stages and missing reviews explicitly. Keep restricted evidence in private work only.
