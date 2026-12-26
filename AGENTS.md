@@ -74,7 +74,9 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 - Treat maker STEP as a starting point. Replace simplified parts and add missing fasteners, joints, threads, belts, wiring and colours.
 - Identify each wire end independently from photos. A black Dupont housing may sit on a white KK header.
 - Soft and small shapes (feet, grommets, sleeves, ties) are looked up in a photo like everything else.
-- Link all reusable parts to one shared library across printers, including feet, plugs and fans.
+- **Never draw a part the library has.** Clone [printer-parts](https://github.com/printermuseum/printer-parts) beside the collection and search its `parts.json` first: hot ends, extruders, boards, fans, plugs, feet, couplers, screws of the lift. Insert the match as a **link** into that clone, with its configuration row. Don't copy the file, don't break the link: one better hot end there then reaches every printer by Update Links.
+- Not in the library: SolidCraft's own fasteners and ordering code parts, then the maker's CAD, then draw it once as a library part and offer it there in its own pull request. A better version replaces the library's part; it never becomes a second one in a printer.
+- List in REPORT.md every bought part that is not a library link, and why.
 - Threads are rendered on the face of the shaft or hole, never cut.
 - Every file is made by a saved script from the file before it, so it can be rebuilt.
 - A check counts only after you have seen it fail on a known fault. An answer you cannot read is a failure.

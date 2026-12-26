@@ -6,7 +6,7 @@ Use Python 3.11+ with venv and [SolidCraft CLI](https://github.com/tangency-labs
 
 ## Start in the kit folder
 
-Give the agent absolute paths for the kit, [collection](https://github.com/printermuseum/archives), [simulators](https://github.com/printermuseum/printer-simulators), shared parts library and private work directory. Reuse existing checkouts under any name. Run the following for CAD without a browser or administrator access. Omit both `--cad-only` flags for full setup before publication. Set CHROME to reuse a browser.
+Give the agent absolute paths for the kit, [collection](https://github.com/printermuseum/archives), [simulators](https://github.com/printermuseum/printer-simulators), [shared parts library](https://github.com/printermuseum/printer-parts) and private work directory. Reuse existing checkouts under any name. Run the following for CAD without a browser or administrator access. Omit both `--cad-only` flags for full setup before publication. Set CHROME to reuse a browser.
 
 ```
 make/setup.sh --cad-only && . make/env.sh
