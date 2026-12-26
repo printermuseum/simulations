@@ -104,6 +104,7 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 | `make/tools/links.py` | files a design links to, and whether they are there |
 | `tools/poses.py`, `finer.py`, `build_model.py` | the viewer's model from the design (see `ADDING.md`) |
 | `tools/cables.py`, `clear_view.py` | bending cables; what hides the nozzle |
+| `tools/wire_ends.py` | both ends of every wire in the packed model, in three places of the machine; `build_model.py` runs it and refuses a wire that ends in the air (`wires` in `machine.json`, see `ADDING.md`) |
 | `tools/pack_run.py` | a recorded run for the viewer |
 | `tools/pages.py --collection DIR --out SITE`, `cards.mjs`, `shoot.mjs` | a local site from the collection; link pictures; screenshots |
 | `make/tools/printtime/print-time` | how long a G-code file takes with this machine's limits (moves only) |
