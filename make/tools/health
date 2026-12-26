@@ -24,12 +24,16 @@ def need(ok, what):
 def call(args, out, timeout, cwd):
     # Keep linked files relative to their design, including on remote CLIs.
     args = [os.path.relpath(x, cwd) if isinstance(x, pathlib.Path) else x for x in args]
+    # The answer lands beside the design first: a CLI on another computer has no temporary folder of ours.
+    flat = pathlib.Path(cwd) / f"health-{os.getpid()}-{out.name}"
     nice = ["nice", "-n", "10"] if shutil.which("nice") else []
     try:
-        p = subprocess.run([*nice, CLI, *map(str, args), "--quiet", "--allow-errors", "--json-out", os.path.relpath(out, cwd)], cwd=cwd,
+        p = subprocess.run([*nice, CLI, *map(str, args), "--quiet", "--allow-errors", "--json-out", flat.name], cwd=cwd,
                            capture_output=True, text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise Unknown(f"{args[0]} did not finish in {timeout} s")
+    finally:
+        if flat.exists(): shutil.move(flat, out)
     need(out.exists(), f"{args[0]} gave no answer (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-400:]}")
     try:
         r = json.loads(out.read_text())

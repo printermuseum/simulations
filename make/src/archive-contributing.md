@@ -1,8 +1,15 @@
 <!-- Proposed addition to the collection's CONTRIBUTING.md. Nothing there is replaced. -->
 
+## Taking a printer: CAD or simulation
+
+1. Pick one nobody is on: [the list]({{tool_repo_url}}/blob/main/PRINTERS.md).
+2. Comment on [the issue]({{tool_repo_url}}/issues/1) that you are taking it. No form. You have a few days; say so if you need longer.
+3. Open a draft pull request here with your first good file. CAD first, the simulation in a second one.
+4. Stopping halfway? Comment what you have and where it is, and somebody goes on from there.
+
 ## Simulations
 
-A printer may have a simulation beside its CAD: the machine in the browser, moved by its real firmware on a simulated board. The CAD comes in one pull request, the simulation in a second one. Open them as drafts early. To take a printer, comment on [the issue]({{tool_repo_url}}/issues/1).
+A printer may have a simulation beside its CAD: the machine in the browser, moved by its real firmware on a simulated board. The CAD comes in one pull request, the simulation in a second one. Open them as drafts early.
 
 ```
 {{printer}}/{{model}}/                    SolidCraft source, listed in machine.yaml as above
