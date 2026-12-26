@@ -7,7 +7,7 @@ Point an AI agent at this repository, name a 3D printer, and it builds the whole
 ## Start
 
 1. Pick a printer nobody is on: **[PRINTERS.md](PRINTERS.md)**.
-2. Tell others: [take it](https://github.com/printermuseum/simulations/issues/new?template=take-a-printer.yml).
+2. Say so: [comment on this issue](https://github.com/printermuseum/simulations/issues/1). It also shows how far each printer is.
 3. Give this to your agent (Astra 6.3 or Opus 5.6, on high):
 
 ```

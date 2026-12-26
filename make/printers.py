@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""printers.py ARCHIVES_CLONE [--check]: writes PRINTERS.md, what is being worked on and what is free, from make/printers.json and the collection's own data.
+"""printers.py ARCHIVES_CLONE [--check]: writes PRINTERS.md and make/who.md (the first post of the "who is making what" issue), from make/printers.json and the collection's own data.
+Somebody comments on the issue: add a line to "progress", run this, commit, and: gh issue edit NUMBER --body-file make/who.md
 Needs PyYAML. A name in printers.json that the collection does not have is an error."""
 import json, re, sys, collections
 from pathlib import Path
@@ -14,7 +15,7 @@ for f in sorted(A.glob("brands/*/*/machine.yaml")):
     brand = (yaml.safe_load((f.parent.parent / "brand.yaml").read_text()) or {}).get("name", f.parent.parent.name)
     n = d["name"]; n = n if n.lower().startswith(brand.lower()) else f"{brand} {n}"
     M["/".join(f.parts[-3:-1])] = (n, d.get("process"), L)
-used = [*P["taken"], *P["simulate"], *[k for k, _ in P["picks"]], *P["whole"]]
+used = [*P["progress"], *P["simulate"], *[k for k, _ in P["picks"]], *P["whole"]]
 bad = [k for k in used if k not in M] + [k for k, c in collections.Counter(used).items() if c > 1]
 if bad: sys.exit(f"unknown or listed twice: {bad}")
 
@@ -26,15 +27,21 @@ def openfile(k):
 
 link = lambda k: f"[{M[k][0]}]({C['repo_url']}/tree/main/brands/{k})"
 row = lambda k, *x: "| " + " | ".join([link(k), *x]) + " |"
-claims = f"{C['tool_repo_url']}/issues?q=is%3Aissue+state%3Aopen+label%3Ataken"
-new = f"{C['tool_repo_url']}/issues/new?template=take-a-printer.yml"
+issue = f"{C['tool_repo_url']}/issues/{P['issue']}"
+MARK = {"y": "✅", "w": "🔨", ".": "·"}
+order = sorted(P["progress"].items(), key=lambda x: (-x[1]["state"].count("y"), -x[1]["state"].count("w"), M[x[0]][0]))
+def line(k, x):
+    see = [f"[{t}]({u})" for t, u in x["links"].items()]
+    return row(k, x["who"], *(MARK[c] for c in x["state"]), "; ".join([*see, *([x["note"]] if x["note"] else [])]))
+table = "| Printer | Who | " + " | ".join(P["stages"]) + " | |\n|---|---|" + ":-:|" * len(P["stages"]) + "---|\n" + "\n".join(line(k, x) for k, x in order)
+legend = "✅ done  ·  🔨 in work  ·  a dot: not started. Done means its maker says so; we still nitpick everything before it goes in."
 parts = [k for k in M if k not in used and openfile(k)]
 rest = len(M) - len(used) - len(parts)
 o = f"""# Which printer?
 
 The museum lists {len(M):,} printers. Most have no 3D model yet, and only one works from CAD to firmware so far. Pick one nobody is on.
 
-**Before you start:** look at [who has taken what]({claims}), then [take yours]({new}). One line is enough. No news for two weeks and it is free again.
+**Before you start:** comment on [the issue]({issue}) that you are taking it. That is all. You then have a few days; show something, or say you need longer, and it stays yours.
 
 ## Good ones to start with
 
@@ -60,11 +67,11 @@ Whole-machine CAD from the maker or designer, under a licence that lets you publ
 |---|---|
 """ + "\n".join(row(k, t) for k, t in P["simulate"].items()) + f"""
 
-## We are working on these
+## Who has what, and how far it is
 
-| Printer | Now |
-|---|---|
-""" + "\n".join(row(k, t) for k, t in sorted(P["taken"].items())) + f"""
+{table}
+
+{legend}
 
 ## Free: whole-machine CAD published ({len(P['whole'])} more)
 
@@ -84,6 +91,23 @@ No openly licensed design files known. These need somebody with the machine, or 
 
 <sub>Written by make/printers.py from make/printers.json and the museum's data.</sub>
 """
+who = f"""Making a printer? **Comment here with its name.** That is the whole claim. No forms, no bot.
+
+- You have a few days. Show something or say you need longer, and it stays yours. Silence, and somebody else may take it.
+- Open a **draft pull request** in [the museum]({C['repo_url']}) as soon as you have a first file, so people can see it grow. Keep "Allow edits by maintainers" on.
+- **Two pull requests per printer:** first the CAD (parts, motion, wiring), then the simulation. Good CAD does not wait for its firmware.
+- Stopping halfway is fine. Say so here and link what you have; the next one goes on from there.
+- Two people, one printer: the first comment has it. Or share it.
+
+What is free: [PRINTERS.md]({C['tool_repo_url']}/blob/main/PRINTERS.md). How: [README]({C['tool_repo_url']}#start).
+
+## Who has what, and how far it is
+
+{table}
+
+{legend}
+"""
+f = R / "make/who.md"; f.write_text(who) if "--check" not in sys.argv else None
 f = R / "PRINTERS.md"
 if "--check" in sys.argv: sys.exit(0 if f.exists() and f.read_text() == o else "PRINTERS.md is out of date")
-f.write_text(o); print(f"{len(M)} printers: {len(P['taken'])} taken, {len(P['picks'])} picks, {len(P['whole'])} whole, {len(parts)} parts, {rest} rest")
+f.write_text(o); print(f"{len(M)} printers: {len(P['progress'])} taken, {len(P['picks'])} picks, {len(P['whole'])} whole, {len(parts)} parts, {rest} rest")
