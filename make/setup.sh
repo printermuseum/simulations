@@ -14,7 +14,7 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "python3
 .venv/bin/pip install -q -r requirements.txt
 chrome=${CHROME:-}
 if [ "${1:-}" != --cad-only ]; then
-  node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 18)' || { echo "Node 18+ required"; exit 1; }
+  node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 18 ? 1 : 0)' || { echo "Node 18+ required"; exit 1; }
   npm install --no-audit --no-fund --silent
   if [ -z "$chrome" ]; then
     PLAYWRIGHT_BROWSERS_PATH=$M/.browsers npx playwright-core install chromium-headless-shell
