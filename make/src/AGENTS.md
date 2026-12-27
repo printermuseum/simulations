@@ -105,6 +105,7 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 | `make/tools/overlap-check` | every overlapping pair, none left unanswered |
 | `make/tools/health` | every configuration: no failed feature, broken route, missing link or open solid |
 | `make/tools/plain-parts` | GLB shapes, screw drives and nut geometry |
+| `make/tools/look-check MODEL.sc` | what the eye would catch: visible route guides, bare boards, wires in free air, bends too tight, loose ends, empty sleeves, each with a picture; seconds, without SolidCraft. Fix each finding or allow it by name with a reason. Exit 3: it could not read a part, say which (`look-check.md`) |
 | `make/tools/links.py` | files a design links to, and whether they are there |
 | `tools/poses.py`, `finer.py`, `build_model.py` | the viewer's model from the design (see `ADDING.md`) |
 | `tools/cables.py`, `clear_view.py` | bending cables; what hides the nozzle |

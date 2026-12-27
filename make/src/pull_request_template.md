@@ -29,7 +29,7 @@ The checker's verdict and score per stage (`make/RUBRIC.md`):
 
 ## Check outputs
 
-<details><summary>check.py --model, health, overlap-check, plain-parts, build_model.py, simulator summary</summary>
+<details><summary>check.py --model, health, overlap-check, plain-parts, look-check, build_model.py, simulator summary</summary>
 
 ```
 ```

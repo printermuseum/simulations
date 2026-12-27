@@ -10,7 +10,7 @@ import check_made_with
 from evidence import audit
 import json
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, run
 import struct
 import sys
 import tempfile
@@ -204,6 +204,12 @@ class Controls(unittest.TestCase):
             self.assertEqual(check_made_with.main(), 0)
             (self.root/"machine.json").write_text("{}")
             self.assertEqual(check_made_with.main(), 1)
+
+
+    def test_look_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = run([sys.executable, str(MAKE/"tools/test_look_check.py"), folder + "/t"], cwd=folder, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout[-800:] + p.stderr[-800:])
 
 
     def test_wire_ends(self):

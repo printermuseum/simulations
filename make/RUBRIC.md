@@ -7,7 +7,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 
 **Always** (a breach fails the stage it happens in): no made-up size without the word assumed; a check counts only after it has been seen to fail on a known fault; an unreadable or timed-out answer is a failure; `errors`, `failures` and `error` are read as the program really writes them.
 
-`python3 make/check.py` proves `health`, `overlap-check` and `plain-parts` can fail on your computer.
+`python3 make/check.py` proves `health`, `overlap-check`, `plain-parts` and `look-check` can fail on your computer.
 
 ## 1. Sources (10)
 | | Pts | What | Proof | Does not count |
@@ -46,7 +46,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 4 | A cable between two parts that move against each other is a live cable with a real length and diameter | `route.check` against the parts near it; pictures at both ends of every axis; the whole travel | a path drawn once at home; a check at one pose |
-| G | 3 | No wire through metal or plastic, floating, stopping short or hanging below the nozzle | overlap check of all wires at several poses | |
+| G | 3 | No wire through metal or plastic, floating, stopping short or hanging below the nozzle | overlap check of all wires at several poses; `look-check` with every finding fixed or allowed by name with its reason | |
 | G | 3 | Each end is what is really there, looked up one by one: the exact plug or housing, or bare tinned conductor on a lug with solder | --wire-ends against parts.csv, cited steps or photos and close-ups | the plug that matches the header, without a photo; insulation running through a lug |
 
 ## 6. Looks (15)
