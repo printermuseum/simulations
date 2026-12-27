@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""maker-check: is this the maker's machine, or did we change it?
+
+A model is a RECREATION (every maker's part exactly as the maker made it) or a MOD (somebody's changes on top of an
+unchanged recreation). This program finds every change to a maker's part by measuring, and lets none through without
+evidence that the checking session has looked at.
+
+  maker-check export FILE.sc OUT.glb           fine mesh of a model, for the comparison (one SolidCraft run)
+  maker-check run PART_FOLDER                  compare; writes maker-check/findings.json and prints what is open
+  maker-check sheet PART_FOLDER                one picture per finding: the part, the change in red, the evidence beside it
+  maker-check approve PART_FOLDER ID... --by NAME     the checking session only, never the builder, after looking at the sheet
+  maker-check stamp PART_FOLDER                writes maker-check.json when nothing is open
+  maker-check verify PART_FOLDER               a second, no SolidCraft: is this very file stamped, and is the stamp true?
+  maker-check title PART_FOLDER                the words for the page
+  maker-check origin PART_FOLDER OUT.json      for the public viewer: written only for a stamped folder whose model is the published model.glb.gz itself
+
+PART_FOLDER holds ORIGIN.json:
+  {"kind": "recreation" | "mod", "name": "DICE", "maker": "René Jurack",
+   "base": {"file": "X-m1-stock-import.sc", "glb": "...", "sha256": "..."},      the maker's files, imported and not touched
+   "model": {"file": "X-m3.sc", "glb": "..."},
+   "bought": "regex",     names of bought goods in the maker's file (screws, motors) that a truer model may replace
+   for a mod also:  "of": "folder of the recreation", "by": "who designed it", "request": "their words"}
+and changes.csv (one row may cover many added parts: id "new:REGEX", the whole name): id, part, what, evidence_kind, evidence_file, where_to_look, note
+  evidence_kind: maker-file, maker-photo, maker-text, owner-photo, datasheet; for added bodies also wire, fastener,
+  bought (a belt, fan, motor, board, connector: never a holder, clip or bracket).
+  There is no kind for "we needed it", "assumed clearance" or "estimate": such a change has to come out again.
+
+Exit: 0 nothing open. 1 open findings. 2 bad call or bad ORIGIN.json. 3 something could not be compared.
+Smallest change it sees: 0.5 mm³ and 0.12 mm thick. Thinner is mesh noise.
+"""
+import argparse, csv, hashlib, itertools, json, math, os, re, struct, subprocess, sys, time
+from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+import numpy as np
+import manifold3d as m3
+
+VERSION = 1
+CHORD = 0.03
+MIN_VOLUME, MIN_THICK = 0.5, 0.12
+KINDS = {"maker-file", "maker-photo", "maker-text", "owner-photo", "datasheet"}
+ADDED_KINDS = KINDS | {"wire", "fastener", "bought"}
+APPROVALS = Path(os.environ.get("MAKER_CHECK_APPROVALS", Path(__file__).resolve().parent.parent / "approvals"))
+
+
+def die(text, code=2):
+    print("maker-check: " + text, file=sys.stderr); sys.exit(code)
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------- reading
+
+def read_glb(path):
+    """Bodies in world millimetres: name, group path, V, F, M (local to world)."""
+    raw = open(path, "rb").read()
+    if raw[:2] == b"\x1f\x8b":
+        import gzip; raw = gzip.decompress(raw)
+    n = struct.unpack("<I", raw[12:16])[0]; G = json.loads(raw[20:20 + n]); B = raw[28 + n:]
+    types = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}; width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+    def acc(i):
+        a = G["accessors"][i]; v = G["bufferViews"][a["bufferView"]]; d = np.dtype(types[a["componentType"]]); c = width[a["type"]]
+        s = v.get("byteStride") or d.itemsize * c; o = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        x = np.frombuffer(B, d, offset=o, count=(a["count"] - 1) * s // d.itemsize + c)
+        x = np.lib.stride_tricks.as_strided(x, (a["count"], c), (s, d.itemsize)).astype(float)
+        if a.get("normalized"): x = x / np.iinfo(d).max
+        return x
+
+    def matrix(N):
+        if "matrix" in N: return np.array(N["matrix"], float).reshape(4, 4).T
+        M = np.eye(4); q = N.get("rotation", [0, 0, 0, 1]); x, y, z, w = q
+        R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        M[:3, :3] = R * np.array(N.get("scale", [1, 1, 1])); M[:3, 3] = N.get("translation", [0, 0, 0]); return M
+    out = []
+
+    def go(i, M, path):
+        N = G["nodes"][i]; W = M @ matrix(N); name = N.get("name") or ""; here = path + [name] if name else path
+        if "mesh" in N:
+            V, F, k = [], [], 0
+            for p in G["meshes"][N["mesh"]]["primitives"]:
+                if p.get("mode", 4) != 4: continue
+                v = acc(p["attributes"]["POSITION"]); f = acc(p["indices"]).astype(int).reshape(-1, 3) if "indices" in p else np.arange(len(v)).reshape(-1, 3)
+                V.append(v); F.append(f + k); k += len(v)
+            if V: out.append({"name": name or (path[-1] if path else "?"), "path": "/".join(here), "V": np.vstack(V), "F": np.vstack(F), "M": W})
+        for c in N.get("children", []): go(c, W, here)
+    for r in G["scenes"][G.get("scene", 0)]["nodes"]: go(r, np.eye(4), [])
+    if not out: die(f"{path} holds no bodies", 3)
+    size = max(np.ptp(np.vstack([(np.c_[b["V"][[0]], [[1]]] @ b["M"].T)[:, :3] for b in out]), 0).max(), 1e-9)
+    unit = 1000.0 if size < 5 else 1.0     # glTF is in metres; a printer isn't 5 m wide
+    for b in out:
+        W = b["M"].copy(); W[:3] *= unit
+        b["V"] = (np.c_[b["V"], np.ones(len(b["V"]))] @ W.T)[:, :3]; b["frame"] = rigid(W)
+        if np.linalg.det(W[:3, :3]) < 0: b["F"] = b["F"][:, ::-1]
+    return out
+
+
+def rigid(W):
+    R = W[:3, :3]; s = abs(np.linalg.det(R)) ** (1 / 3); M = np.eye(4); M[:3, :3] = R / s; M[:3, 3] = W[:3, 3]; return M
+
+
+def solid(b):
+    """The body as a closed solid, or None. Doubled corners of a rendering mesh are joined first."""
+    if "solid" in b: return b["solid"]
+    V, F = b["V"], b["F"]; b["solid"] = None
+    for eps in (1e-4, 1e-3, 5e-3):
+        k, inv = np.unique(np.round(V / eps).astype(np.int64), axis=0, return_inverse=True); inv = inv.ravel()
+        P = np.zeros((len(k), 3)); np.add.at(P, inv, V); P /= np.bincount(inv)[:, None]
+        f = inv[F]; f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+        try: s = m3.Manifold(m3.Mesh64(vert_properties=P, tri_verts=f.astype(np.uint64)))
+        except m3.ManifoldError: continue
+        if s.status() == m3.Error.NoError and not s.is_empty():
+            if s.volume() < 0: s = m3.Manifold(m3.Mesh64(vert_properties=P, tri_verts=f[:, ::-1].astype(np.uint64)))
+            b["solid"] = s; break
+    return b["solid"]
+
+
+def facts(b):
+    if "vol" in b: return b
+    V, F = b["V"], b["F"]; a, c, d = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]; o = V.mean(0); a, c, d = a - o, c - o, d - o
+    t = np.einsum("ij,ij->i", a, np.cross(c, d)) / 6; b["vol"] = abs(t.sum()); b["area"] = np.linalg.norm(np.cross(c - a, d - a), axis=1).sum() / 2
+    b["com"] = o + ((a + c + d) / 4 * t[:, None]).sum(0) / t.sum() if b["vol"] > 1e-9 else o
+    b["dims"] = np.sort(np.ptp(V, 0)); return b
+
+
+def plain(name):
+    """The part's own name, without the numbers an importer or a lane puts around it."""
+    n = re.sub(r"^\d{2,4}\s+", "", name); n = re.sub(r"\s*\(.*?\)\s*$", "", n); n = re.sub(r"[:_ ]\d+$", "", n)
+    return re.sub(r"\W+", " ", n).strip().lower()
+
+
+# ---------------------------------------------------------------- matching and comparing
+
+def moved(s, M): return s.transform(M[:3, :4])
+
+
+def turns(A, B):
+    """Ways to lay B on A: as it stands, by its own frame, by its middle, and turned to match when neither works."""
+    I = np.eye(4); yield I
+    yield A["frame"] @ np.linalg.inv(B["frame"])
+    a, b = facts(A), facts(B); T = np.eye(4); T[:3, 3] = (A["V"].min(0) + A["V"].max(0) - B["V"].min(0) - B["V"].max(0)) / 2; yield T
+    T = np.eye(4); T[:3, 3] = a["com"] - b["com"]; yield T
+    for L in (A["frame"], B["frame"]):      # moved and turned with a joint: the shape's own directions, 24 ways
+        pass
+    def axes(x):
+        P = x["V"][x["F"]]; w = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1); N = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]) / np.maximum(w, 1e-12)[:, None]
+        k, inv = np.unique(np.round(np.where((N[:, [0]] + 1e-3 * N[:, [1]] + 1e-6 * N[:, [2]]) < 0, -N, N), 2), axis=0, return_inverse=True); s = np.bincount(inv.ravel(), w); o = np.argsort(-s)
+        u = k[o[0]] / np.linalg.norm(k[o[0]]); v = next((k[i] for i in o if abs(k[i] @ u) < .05), np.cross(u, [1, 0, 0] if abs(u[0]) < .9 else [0, 1, 0])); v = v - (v @ u) * u; v /= np.linalg.norm(v)
+        return np.array([u, v, np.cross(u, v)]).T
+    Ra, Rb = axes(A), axes(B)
+    for p in itertools.permutations(range(3)):
+        for g in itertools.product((1, -1), repeat=3):
+            Q = np.zeros((3, 3)); Q[range(3), p] = g
+            if np.linalg.det(Q) < 0: continue
+            R = Ra @ Q @ Rb.T; T = np.eye(4); T[:3, :3] = R; w = B["V"] @ R.T; T[:3, 3] = (A["V"].min(0) + A["V"].max(0) - w.min(0) - w.max(0)) / 2; yield T
+
+
+def lay(A, B):
+    """Best placing of B on A and the volume in which they then differ."""
+    a, b = solid(A), solid(B); best = (math.inf, None); seen = []
+    for i, T in enumerate(turns(A, B)):
+        if any(np.allclose(T, S, atol=1e-3) for S in seen): continue
+        seen.append(T); c = moved(b, T); common = (a ^ c).volume(); d = a.volume() + c.volume() - 2 * common
+        if d < best[0] - 1e-6: best = (d, T)
+        if best[0] < max(2.0, 0.002 * a.volume()): break
+        if i >= 3 and best[0] < 0.25 * a.volume(): break
+    return best
+
+
+def match(base, model):
+    """Pairs of maker's body and ours. Name and shape first, then shape alone. Each of ours is used once."""
+    for x in base + model: facts(x); x["plain"] = plain(x["name"])
+    free = set(range(len(model))); pair = {}
+    def cost(A, B):
+        v = abs(A["vol"] - B["vol"]) / max(A["vol"], B["vol"], 1e-6); d = np.abs(A["dims"] - B["dims"]).max() / max(A["dims"][-1], 1e-6)
+        return v + d + min(np.linalg.norm(A["com"] - B["com"]) / 2000, .3) + (0 if A["plain"] == B["plain"] else .5)
+    C = []
+    for i, A in enumerate(base):
+        for j, B in enumerate(model):
+            c = cost(A, B); same = A["plain"] == B["plain"]
+            if (same and c < 1.0) or (not same and c < .62): C.append((c, i, j))
+    for c, i, j in sorted(C):
+        if i not in pair and j in free: pair[i] = j; free.discard(j)
+    return pair, sorted(free)
+
+
+def describe(s, frame, taken):
+    """One connected region in the part's own frame: size, middle, form in words."""
+    M = np.linalg.inv(frame); r = moved(s, M); lo, hi = np.array(r.bounding_box()).reshape(2, 3); d = hi - lo; v = r.volume(); k = np.sort(d); fill = v / max(np.prod(d), 1e-9); mid = (lo + hi) / 2
+    pair = [abs(d[a] - d[b]) < .06 * max(d[a], d[b]) for a, b in ((0, 1), (0, 2), (1, 2))]
+    if any(pair) and abs(fill - math.pi / 4) < .05: D = [(d[0] + d[1]) / 2, (d[0] + d[2]) / 2, (d[1] + d[2]) / 2][[i for i in range(3) if pair[i]][0]]; form = f"round Ø{D:.1f}"
+    elif fill > .97: form = "rectangle"
+    elif fill > .8: form = "slot or rounded rectangle"
+    else: form = "shape"
+    return {"form": ("hole or cut, " if taken else "material added, ") + form, "size": [round(float(x), 2) for x in d], "at": [round(float(x), 2) for x in mid], "volume": round(float(v), 2)}
+
+
+def regions(s):
+    for p in s.decompose():
+        v = p.volume()
+        if v >= MIN_VOLUME and 2 * v / max(p.surface_area(), 1e-9) >= MIN_THICK: yield p
+
+
+def key(part, sign, d):
+    t = f"{part}|{sign}|" + ",".join(f"{round(x):d}" for x in d["at"]) + "|" + ",".join(f"{round(x):d}" for x in d["size"])
+    return hashlib.sha1(t.encode()).hexdigest()[:8]
+
+
+def same_mesh(A, B):
+    "the same corners in the same order, only turned and moved (not mirrored)"
+    a, b = A["V"], B["V"]
+    if a.shape != b.shape: return False
+    p, q = a - a.mean(0), b - b.mean(0); u, _, w = np.linalg.svd(p.T @ q)
+    if np.linalg.det(u @ w) < 0 and np.linalg.matrix_rank(p, 1e-3) == 3: return False
+    return float(np.linalg.norm(p @ (u @ w) - q, axis=1).max()) < .005
+
+
+def fine_clean(folder, O):
+    """Names of the maker's parts that the design file, meshed finely, has unchanged. ORIGIN.json "fine": folder of that check. The published
+    mesh is coarser: on those parts a sliver at a round edge is the mesh, not a change."""
+    if not O.get("fine"): return set()
+    d = Path(folder) / O["fine"]; o = json.loads((d / "ORIGIN.json").read_text()); D = json.loads((d / "maker-check" / "findings.json").read_text())
+    if o["base"]["sha256"] != O["base"]["sha256"] or D["model_sha256"] != sha(d / o["model"]["file"]): die("the fine check is of other files; run it again", 3)
+    return {a["name"] for a in read_glb(d / o["base"].get("glb", "maker-check/" + Path(o["base"]["file"]).stem + ".glb"))} - {f["part"] for f in D["findings"]} - {u["part"] for u in D["unchecked"]}
+
+
+def compare(base, model, bought):
+    F, unchecked, n_same = [], [], 0; pair, free = match(base, model); store = {}
+    def add(kind, part, d, geo=None):
+        i = key(part, kind, d); k = 2; j = i
+        while any(f["id"] == j for f in F): j = f"{i}-{k}"; k += 1
+        F.append({"id": j, "kind": kind, "part": part, **d}); store[j] = geo
+    for i, A in enumerate(base):
+        good = bool(bought and re.search(bought, A["name"])); here = {"form": "", "size": [round(float(x), 2) for x in np.ptp(A["V"], 0)], "at": [round(float(x), 2) for x in A["com"]], "volume": round(float(A["vol"]), 2)}
+        if i not in pair:
+            add("bought-replaced" if good else "missing", A["name"], {**here, "form": "bought part, replaced by another model" if good else "the maker's part is not in the model"}); continue
+        B = model[pair[i]]
+        if solid(A) is None or solid(B) is None:
+            if abs(A["vol"] - B["vol"]) < .5 and abs(A["area"] - B["area"]) < 1 and np.abs(A["dims"] - B["dims"]).max() < .02 : n_same += 1; continue
+            if not good: unchecked.append({"part": A["name"], "ours": B["name"], "why": "the maker's body is open" if solid(A) is None else "our body is open"})
+            continue
+        if same_mesh(A, B): n_same += 1; continue
+        d, T = lay(A, B)
+        if d < MIN_VOLUME: n_same += 1; continue
+        a, b = solid(A), moved(solid(B), T); any_ = False
+        if good:
+            if d > .02 * A["vol"]: add("bought-replaced", A["name"], {**here, "form": f"bought part, other model of it ({B['name']})"})
+            else: n_same += 1
+            continue
+        if d > .6 * a.volume():
+            add("other-shape", A["name"], {**here, "form": f"nothing like the maker's part any more ({B['name']})"}, (a, a - b, b - a)); continue
+        for kind, s in (("taken", a - b), ("added", b - a)):
+            for r in regions(s): any_ = True; add(kind, A["name"], describe(r, A["frame"], kind == "taken"), (a, r if kind == "taken" else None, r if kind == "added" else None))
+        n_same += not any_
+    # which way do matched bodies stand to each other? A mirrored part can't be laid on its original, so it shows above.
+    groups = {}
+    for j in free:
+        B = model[j]; g = re.sub(r"\s*\d+(\.\d+)?", " #", re.sub(r"^\d{2,4}\s+", "", B["name"])).strip(); groups.setdefault(g, []).append(B)
+    for g, L in sorted(groups.items()):
+        lo = np.min([b["V"].min(0) for b in L], 0); hi = np.max([b["V"].max(0) for b in L], 0)
+        i = "new-" + hashlib.sha1(g.encode()).hexdigest()[:8]
+        F.append({"id": i, "kind": "new", "part": g, "count": len(L), "form": "not in the maker's file", "size": [round(float(x), 2) for x in hi - lo], "at": [round(float(x), 2) for x in (lo + hi) / 2], "volume": round(float(sum(b["vol"] for b in L)), 2)})
+        store[i] = L
+    return F, unchecked, n_same, store
+
+
+# ---------------------------------------------------------------- the folder
+
+def origin(folder):
+    p = Path(folder) / "ORIGIN.json"
+    if not p.exists(): die(f"{p} is missing: say whether this is a recreation or a mod")
+    O = json.loads(p.read_text())
+    if O.get("kind") not in ("recreation", "mod"): die('ORIGIN.json: "kind" must be "recreation" or "mod"')
+    for k in ("name", "maker", "base", "model"):
+        if not O.get(k): die(f'ORIGIN.json: "{k}" is missing')
+    if O["kind"] == "mod":
+        for k in ("of", "by", "request"):
+            if not O.get(k): die(f'ORIGIN.json: a mod needs "{k}"')
+    for k in ("base", "model"):
+        f = Path(folder) / O[k]["file"]
+        if not f.exists(): die(f"{f} is missing")
+    b = Path(folder) / O["base"]["file"]
+    if O["base"].get("sha256") != sha(b): die(f"{b.name} is not the file ORIGIN.json names: its sha256 is {sha(b)}")
+    return O
+
+
+def rows(folder):
+    p = Path(folder) / "changes.csv"
+    if not p.exists(): return {}
+    return {r["id"].strip(): r for r in csv.DictReader(open(p, newline=""))}
+
+
+def approvals(O):
+    p = APPROVALS / (re.sub(r"\W+", "-", O["name"]).strip("-").lower() + ".json"); return p, json.loads(p.read_text()) if p.exists() else {}
+
+
+def mark(f): return hashlib.sha256(json.dumps([f["kind"], f["part"], f["size"], f["at"], f["volume"], f.get("count")]).encode()).hexdigest()[:16]
+
+
+def judge(folder, O, F):
+    """Each finding: approved, evidence but not approved, or without evidence."""
+    R = rows(folder); _, A = approvals(O); state = {}; root = Path(folder).resolve()
+    while root != root.parent and not (root / "inputs").is_dir(): root = root.parent
+    for f in F:
+        r = R.get(f["id"]) or next((v for k, v in R.items() if f["kind"] == "new" and k.startswith("new:") and re.fullmatch(k[4:], f["part"])), None); why = None
+        if f["kind"] == "bought-replaced": state[f["id"]] = ("listed", ""); continue
+        if O["kind"] == "mod": pass
+        elif not r: why = "no evidence"
+        elif r["evidence_kind"].strip() not in (ADDED_KINDS if f["kind"] == "new" else KINDS): why = f"\"{r['evidence_kind']}\" is no evidence"
+        elif r["evidence_kind"].strip() in KINDS and not (root / r["evidence_file"].strip()).is_file(): why = f"evidence file is not there: {r['evidence_file']}"
+        elif r["evidence_kind"].strip() in KINDS and not r["where_to_look"].strip(): why = "where to look is empty"
+        a = A.get(f["id"])
+        state[f["id"]] = ("open", why) if why else ("approved", a["by"]) if a and a["mark"] == mark(f) else ("waits", "changed since it was approved" if a else "not approved yet")
+    return state
+
+
+def show(f): return f"{f['id']:14} {f['part'][:40]:40} {f['form'][:52]:52} {' x '.join(f'{x:g}' for x in f['size'])} mm at {', '.join(f'{x:g}' for x in f['at'])}  {f['volume']:g} mm³" + (f"  ({f['count']} bodies)" if f.get("count", 1) > 1 else "")
+
+
+def load(folder):
+    p = Path(folder) / "maker-check" / "findings.json"
+    if not p.exists(): die("run it first: maker-check run " + str(folder))
+    return json.loads(p.read_text())
+
+
+def report(folder, O, D):
+    S = judge(folder, O, D["findings"]); by = {}
+    for f in D["findings"]: by.setdefault(S[f["id"]][0], []).append(f)
+    print(f"{O['name']}, a {O['kind']}: {D['same']} maker's bodies unchanged, {len(D['findings'])} findings")
+    for state, head in (("open", "OPEN, without evidence"), ("waits", "wait for the checking session"), ("approved", "approved"), ("listed", "bought parts, replaced by truer models")):
+        L = by.get(state, [])
+        if not L: continue
+        print(f"\n{head}: {len(L)}")
+        if state == "listed": print("  " + ", ".join(sorted({f["part"][:30] for f in L}))[:600]); continue
+        for f in sorted(L, key=lambda f: (f["kind"] == "new", f["part"])): print("  " + show(f) + (f"  [{S[f['id']][1]}]" if state == "open" and S[f["id"]][1] != "no evidence" else ""))
+    if D["unchecked"]: print(f"\nNOT CHECKED: {len(D['unchecked'])}"); [print("  ", u["part"], "|", u["why"]) for u in D["unchecked"]]
+    return 3 if D["unchecked"] else 1 if by.get("open") or by.get("waits") else 0
+
+
+def cmd_export(a):
+    nop = Path(a.out).with_suffix(".nop.json"); nop.write_text("[]")
+    try: r = subprocess.run([os.environ.get("SOLIDCRAFT_CLI", "solidcraft-cli"), "run", str(nop), "--in", a.file, "--quiet", "--chord", str(CHORD), "--out", a.out])
+    finally: nop.unlink()
+    return r.returncode
+
+
+def cmd_run(a):
+    O = origin(a.folder); f = Path(a.folder); G = []
+    for k in ("base", "model"):
+        if re.search(r"\.glb(\.gz)?$", O[k]["file"]): G.append(read_glb(f / O[k]["file"])); continue      # the published file itself
+        g = f / O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb")
+        if not g.exists() or g.stat().st_mtime < (f / O[k]["file"]).stat().st_mtime:
+            g.parent.mkdir(parents=True, exist_ok=True); print("exporting", O[k]["file"], flush=True); r = cmd_export(argparse.Namespace(file=str(f / O[k]["file"]), out=str(g)))
+            if r: die(f"SolidCraft ended with {r}", 3)
+        G.append(read_glb(g))
+    F, U, n, store = compare(G[0], G[1], O.get("bought")); ok = fine_clean(a.folder, O)
+    mesh = [f for f in F if f["part"] in ok and (f["kind"] in ("taken", "added") and f["volume"] < 8 or f["kind"] == "other-shape" and f["volume"] < 1)]; n += sum(u["part"] in ok for u in U); U = [u for u in U if u["part"] not in ok]; F = [f for f in F if f not in mesh]
+    if mesh: n += len({f["part"] for f in mesh}); print(len(mesh), "slivers of the coarser published mesh, on parts the design file has unchanged")
+    D = {"version": VERSION, "model_sha256": sha(f / O["model"]["file"]), "base_sha256": O["base"]["sha256"], "same": n, "findings": F, "unchecked": U}
+    (f / "maker-check").mkdir(exist_ok=True); (f / "maker-check" / "findings.json").write_text(json.dumps(D, indent=1, ensure_ascii=False)); return report(a.folder, O, D)
+
+
+# ---------------------------------------------------------------- pictures
+
+def draw(parts, look, size=(620, 520), box=None):
+    """parts: [(V, F, colour)]. Orthographic, near over far, lit from the camera's shoulder."""
+    from PIL import Image
+    look = np.array(look, float); look /= np.linalg.norm(look); up = np.array([0, 0, 1.0]) if abs(look[2]) < .95 else np.array([0, 1.0, 0]); r = np.cross(look, up); r /= np.linalg.norm(r); u = np.cross(r, look); W = np.array([r, u, look])
+    P = [(V @ W.T, F, np.array(c, float)) for V, F, c in parts if len(F)]; Q = np.vstack([p[0] for p in P]) if box is None else box @ W.T
+    lo, hi = Q[:, :2].min(0), Q[:, :2].max(0); w, h = size; s = .9 * min(w / max(hi[0] - lo[0], 1e-6), h / max(hi[1] - lo[1], 1e-6)); mid = (lo + hi) / 2
+    Z = np.full((h, w), np.inf); I = np.full((h, w, 3), 246.0)
+    for V, F, c in P:
+        X = np.c_[(V[:, 0] - mid[0]) * s + w / 2, h / 2 - (V[:, 1] - mid[1]) * s, V[:, 2]]
+        T = X[F]; N = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]); L = np.linalg.norm(N, axis=1); ok = L > 1e-12; shade = np.zeros(len(F)); shade[ok] = np.abs(N[ok] @ np.array([.35, .45, -.82])) / L[ok]
+        for t, k in zip(T, shade):
+            x0, y0 = np.maximum(np.floor(t[:, :2].min(0)), 0).astype(int); x1, y1 = np.minimum(np.ceil(t[:, :2].max(0)) + 1, (w, h)).astype(int)
+            if x1 <= x0 or y1 <= y0: continue
+            d = (t[1, 1] - t[2, 1]) * (t[0, 0] - t[2, 0]) + (t[2, 0] - t[1, 0]) * (t[0, 1] - t[2, 1])
+            if abs(d) < 1e-9: continue
+            gx, gy = np.meshgrid(np.arange(x0, x1) + .5, np.arange(y0, y1) + .5); a = ((t[1, 1] - t[2, 1]) * (gx - t[2, 0]) + (t[2, 0] - t[1, 0]) * (gy - t[2, 1])) / d; b = ((t[2, 1] - t[0, 1]) * (gx - t[2, 0]) + (t[0, 0] - t[2, 0]) * (gy - t[2, 1])) / d
+            z = a * t[0, 2] + b * t[1, 2] + (1 - a - b) * t[2, 2]; m = (a >= 0) & (b >= 0) & (a + b <= 1) & (z < Z[y0:y1, x0:x1]); Z[y0:y1, x0:x1][m] = z[m]; I[y0:y1, x0:x1][m] = c * (.45 + .55 * k)
+    return Image.fromarray(I.clip(0, 255).astype(np.uint8))
+
+
+def mesh(s): m = s.to_mesh64(); return np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts).astype(int)
+
+
+def cmd_sheet(a):
+    from PIL import Image, ImageDraw, ImageFont
+    O = origin(a.folder); f = Path(a.folder); D = load(a.folder); G = [read_glb(f / (O[k]["file"] if re.search(r"\.glb(\.gz)?$", O[k]["file"]) else O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb"))) for k in ("base", "model")]
+    F, _, _, store = compare(G[0], G[1], O.get("bought")); S = judge(a.folder, O, F); R = rows(a.folder); root = f.resolve()
+    while root != root.parent and not (root / "inputs").is_dir(): root = root.parent
+    font = ImageFont.load_default(17); out = f / "maker-check" / "sheets"; out.mkdir(parents=True, exist_ok=True); n = 0
+    for x in F:
+        if a.id and x["id"] not in a.id or x["kind"] in ("missing", "bought-replaced"): continue
+        if x["kind"] == "new":
+            L = store[x["id"]]; allV = np.vstack([b["V"] for b in G[1]]); parts = [(b["V"], b["F"], (205, 60, 50)) for b in L]; box = np.vstack([b["V"] for b in L]); lo, hi = box.min(0) - 25, box.max(0) + 25
+            near = [b for b in G[1] if not any(b is q for q in L) and (b["V"].max(0) > lo).all() and (b["V"].min(0) < hi).all()]; parts += [(b["V"], b["F"], (188, 194, 201)) for b in near[:150]]; view = [draw(parts, d, box=np.array(list(itertools.product(*zip(lo, hi))))) for d in ((.6, 1, -.7), (-.6, -1, .7))]
+        else:
+            whole, taken, added = store[x["id"]]; body = [(*mesh(whole), (188, 194, 201))]; red = [(*mesh(s), (215, 45, 35)) for s in (taken, added) if s is not None and not s.is_empty()]
+            if taken is not None: body = [(*mesh(whole - taken), (188, 194, 201))]
+            V = np.vstack([r[0] for r in red]); ax = int(np.argmin(np.ptp(np.vstack([b[0] for b in body]), 0))); d = np.array([.25, .25, .25]); d[ax] = 1; lo, hi = V.min(0), V.max(0); m = max(12, np.ptp(V, 0).max()); near = np.array(list(itertools.product(*zip(lo - m, hi + m))))
+            view = [draw(body + red, d), draw(body + red, d, box=near)]
+        r = R.get(x["id"]); proof = None
+        if r and (root / r["evidence_file"]).is_file() and re.search(r"\.(jpe?g|png|webp)$", r["evidence_file"], re.I): proof = Image.open(root / r["evidence_file"]).convert("RGB"); proof.thumbnail((620, 520)); view.append(proof)
+        W = Image.new("RGB", (sum(v.width for v in view) + 10 * (len(view) - 1), 620), "white"); X = 0
+        for v in view: W.paste(v, (X, 100)); X += v.width + 10
+        t = ImageDraw.Draw(W); t.text((8, 8), show(x)[:150], "black", font); t.text((8, 34), f"{S[x['id']][0]}: {S[x['id']][1]}", (180, 40, 30) if S[x["id"]][0] != "approved" else (30, 120, 50), font)
+        if r: t.text((8, 60), f"{r['what']} | {r['evidence_kind']}: {r['evidence_file']}, {r['where_to_look']}"[:170], "black", font)
+        W.save(out / f"{x['id']}.jpg", quality=88); n += 1
+    print(n, "sheets in", out); return 0
+
+
+def cmd_approve(a):
+    O = origin(a.folder); D = load(a.folder); S = judge(a.folder, O, D["findings"]); p, A = approvals(O); by = {f["id"]: f for f in D["findings"]}
+    for i in a.id:
+        if i not in by: die(f"no finding {i}")
+        if S[i][0] == "open": die(f"{i} has no evidence to approve: {S[i][1]}", 1)
+    for i in a.id: A[i] = {"mark": mark(by[i]), "by": a.by, "on": time.strftime("%Y-%m-%d"), "what": show(by[i])}
+    try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(A, indent=1, ensure_ascii=False) + "\n")
+    except OSError as e: die(f"approvals can't be written here ({e.strerror}): hand the sheets to the checking session", 1)
+    print(len(a.id), "approved in", p); return 0
+
+
+def cmd_stamp(a):
+    O = origin(a.folder); D = load(a.folder)
+    if D["model_sha256"] != sha(Path(a.folder) / O["model"]["file"]): die("the model has changed since the last run", 1)
+    c = report(a.folder, O, D)
+    if c: print("\nnot stamped"); return c
+    if O["kind"] == "mod" and cmd_verify(argparse.Namespace(folder=str(Path(a.folder) / O["of"]))): die("the recreation under this mod isn't clean", 1)
+    S = {"kind": O["kind"], "title": title(O), "model": O["model"]["file"], "model_sha256": D["model_sha256"], "base_sha256": D["base_sha256"], "unchanged": D["same"], "approved": sorted(f["id"] for f in D["findings"] if f["kind"] != "bought-replaced"), "version": VERSION, "on": time.strftime("%Y-%m-%d")}
+    (Path(a.folder) / "maker-check.json").write_text(json.dumps(S, indent=1, ensure_ascii=False) + "\n"); print("stamped:", S["title"]); return 0
+
+
+def cmd_verify(a):
+    O = origin(a.folder); p = Path(a.folder) / "maker-check.json"
+    if not p.exists(): print(f"{O['name']}: no stamp"); return 1
+    S = json.loads(p.read_text()); D = load(a.folder); bad = []
+    if S["model_sha256"] != sha(Path(a.folder) / O["model"]["file"]): bad.append("the stamp is for another file")
+    if S["kind"] != O["kind"] or S["title"] != title(O): bad.append("kind or title changed")
+    if D["model_sha256"] != S["model_sha256"] or D["unchecked"] or any(s[0] in ("open", "waits") for s in judge(a.folder, O, D["findings"]).values()): bad.append("findings are open")
+    print(f"{S['title']}: " + ("; ".join(bad) or "clean")); return 1 if bad else 0
+
+
+def cmd_origin(a):
+    O = origin(a.folder)
+    if not O["model"]["file"].endswith("model.glb.gz"): die("the model here is not a published model.glb.gz")
+    if cmd_verify(a): die("not clean, so it can't go out", 1)
+    S = json.loads((Path(a.folder) / "maker-check.json").read_text()); D = load(a.folder)
+    J = {"kind": O["kind"], "title": S["title"], "name": O["name"], "maker": O["maker"], **({k: O[k] for k in ("of", "by", "request")} if O["kind"] == "mod" else {}), "source": O["base"].get("source", ""),
+         "check": {"on": S["on"], "model_sha256": S["model_sha256"], "source_sha256": S["base_sha256"], "unchanged_parts": D["same"], "bought_parts_replaced": sum(f["kind"] == "bought-replaced" for f in D["findings"]),
+                   "differences": [{"part": f["part"], "what": r["what"], "evidence": r["evidence_kind"]} for f in D["findings"] if f["kind"] not in ("new", "bought-replaced") for r in [rows(a.folder).get(f["id"], {"what": f["form"], "evidence_kind": ""})]]}}
+    Path(a.out).write_text(json.dumps(J, indent=1, ensure_ascii=False) + "\n"); print("written:", a.out); return 0
+
+
+def title(O): return f"Recreation of the {O['name']} by {O['maker']}" if O["kind"] == "recreation" else f"{O['name']}, a mod by {O['by']}"
+
+
+def cmd_title(a): print(title(origin(a.folder))); return 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
+    e = s.add_parser("export"); e.add_argument("file"); e.add_argument("out")
+    for n in ("run", "stamp", "verify", "title", "sheet", "approve"): q = s.add_parser(n); q.add_argument("folder"); n in ("sheet", "approve") and q.add_argument("id", nargs="*" if n == "sheet" else "+"); n == "approve" and q.add_argument("--by", required=True)
+    q = s.add_parser("origin"); q.add_argument("folder"); q.add_argument("out")
+    a = p.parse_args(); return globals()["cmd_" + a.cmd](a)
+
+
+if __name__ == "__main__":
+    try: sys.exit(main())
+    except Exception:       # a crash is "not checked", never "findings" and never "clean"
+        import traceback; traceback.print_exc(); sys.exit(3)

@@ -86,6 +86,24 @@ class Controls(unittest.TestCase):
                 self.assertNotIn(name, out.getvalue())
             self.assertIn("4 faults", out.getvalue())
 
+    def test_maker_check(self):
+        "a plate that lost a pocket is found; the same plate, only turned and moved, is not"
+        import hashlib, json, os, subprocess
+        try: import trimesh, manifold3d
+        except ImportError: self.skipTest("needs make/requirements.txt")
+        from trimesh.transformations import rotation_matrix
+        plate = trimesh.creation.box((60, 40, 4)).difference(trimesh.creation.cylinder(4, 20).apply_translation((20, 9, 0)))
+        cut = plate.difference(trimesh.creation.box((10, 6, 4)).apply_translation((-12, 5, 3)))
+        moved = plate.copy().apply_transform(rotation_matrix(1.1, (1, 2, 3))).apply_translation((50, 7, -9))
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, mesh, want in (("moved", moved, 0), ("cut", cut, 1)):
+                d = Path(tmp, name); d.mkdir()
+                for f, m in (("base", plate), ("model", mesh)):
+                    s = trimesh.Scene(); s.add_geometry(m, node_name="Side panel", geom_name="Side panel"); s.apply_scale(.001); (d / f"{f}.glb").write_bytes(s.export(file_type="glb"))
+                (d / "ORIGIN.json").write_text(json.dumps({"kind": "recreation", "name": "X", "maker": "Y", "base": {"file": "base.glb", "sha256": hashlib.sha256((d / "base.glb").read_bytes()).hexdigest()}, "model": {"file": "model.glb"}}))
+                r = subprocess.run([sys.executable, str(MAKE / "tools/maker-check"), "run", str(d)], capture_output=True, text=True, env={**os.environ, "MAKER_CHECK_APPROVALS": tmp})
+                self.assertEqual(r.returncode, want, name + r.stdout + r.stderr)
+
     def test_overlap(self):
         def result(n, opened=0, rc=0, pair=""):
             return CompletedProcess([], rc, pair + f"answers: {n} overlap, 0 touching, 0 clear, {opened} OPEN\n", "")

@@ -31,6 +31,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 |---|---|---|---|---|
 | G | 3 | Every part of the list is there, in its count | --glb with --evidence, plus physical count against source list | one body standing for several parts |
 | G | 4 | Each part is joined to what it is really fastened to; one grounded frame | joint list; 15 parts picked at random, checked against photos | everything grouped to the frame |
+| G | 4 | Every maker's part has the maker's shape: nothing cut, drilled, thinned or moved to clear an overlap or pass a wire | `maker-check run` exits 0; the checker approved each difference | "assumed clearance"; a contact that was cut away instead of listed |
 | G | 4 | No overlap but those listed with a reason | `overlap-check` over the whole machine, 0 OPEN | pairs not checked; excusing a pair by its name |
 | | 4 | Each screw, nut, washer, insert, spring, tie is the right one, turned right and engaged | guide pages against the model | fasteners floating in holes of another size |
 
