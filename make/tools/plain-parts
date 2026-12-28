@@ -6,10 +6,12 @@ Reads a GLB export of the design (solidcraft-cli export). A body longer than --m
 bounding box) or a plain cylinder is a stand-in until somebody says otherwise. Chips, resistors, screens' glass, rods and plates may really be
 that simple: name them with --allow, each with its reason in the notes. Names that say connector, socket, slot, jack, header, USB, SD,
 switch, motor, fan or bearing are FAULTS and can't be allowed,
-even with a pocket cut in them: under 60 triangles is no real connector. Exit 1 when there is a fault or an unexplained plain body. Takes .glb or .glb.gz. Needs numpy (make/setup.sh)."""
+even with a pocket cut in them: under 60 triangles is no real connector. A plain box where cables meet
+(breakout, splice, junction, bundle, loom, trunk, boot) is a FAULT too: wires run on through ties, tape or heat shrink, never into a block. Exit 1 when there is a fault or an unexplained plain body. Takes .glb or .glb.gz. Needs numpy (make/setup.sh)."""
 import argparse,json,re,struct,sys
 import numpy as np
 NEVER=r"(?i)usb|\bu?sd\b|micro ?sd|card slot|socket|\bjack\b|connector|header|receptacle|switch(?!.*button)|\bmotor\b(?!.*(lead|wire))|\bfan\b(?!.*(lead|wire|screw|nut))|bearing(?!.*(screw|nut|block))"
+CABLE=r"(?i)breakout|splice|junction|harness|bundle|\bloom\b|\btrunk\b|\bboot\b|cable|\bcore\b"      # wires never run into a block: a branch is a tie, tape or heat shrink round the wires themselves
 a=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("glb"); a.add_argument("--min",type=float,default=3); a.add_argument("--allow",default="(?!)"); a.add_argument("--want",default=""); o=a.parse_args()
 import gzip
 from pathlib import Path
@@ -149,7 +151,7 @@ for i,N in enumerate(G["nodes"]):
     if re.search(r"(?i)\bpins?\b",last) and L<16: continue      # a square pin is a square pin
     if not kind and re.search(NEVER,last) and tris[m]<60: kind=f"block with a cut or two ({tris[m]} triangles)"      # a box with a pocket is still a block
     if not kind or L<o.min: continue
-    if re.search(NEVER,last): bad.append((last,kind,L))
+    if re.search(NEVER,last) or (kind=="box" and re.search(CABLE,last)): bad.append((last,kind,L))
     elif not re.search(o.allow,nm): ask.append((last,kind,L))
 import collections
 def out(t,X):
