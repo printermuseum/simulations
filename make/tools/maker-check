@@ -13,6 +13,10 @@ evidence that the checking session has looked at.
   maker-check verify PART_FOLDER               a second, no SolidCraft: is this very file stamped, and is the stamp true?
   maker-check title PART_FOLDER                the words for the page
   maker-check origin PART_FOLDER OUT.json      for the public viewer: written only for a stamped folder whose model is the published model.glb.gz itself
+  maker-check origin PART_FOLDER OUT.json --web model.glb.gz [--merged REGEX]
+                                               the same for a stamped .sc: every maker's part must be in the published
+                                               mesh, same place and size (box 0.15 mm, no point of either surface more than 0.3 mm off), and every published
+                                               part must be one of the .sc, or named by REGEX (cables, joined board detail)
 
 PART_FOLDER holds ORIGIN.json:
   {"kind": "recreation" | "mod", "name": "DICE", "maker": "René Jurack",
@@ -460,13 +464,68 @@ def cmd_verify(a):
     print(f"{S['title']}: " + ("; ".join(bad) or "clean")); return 1 if bad else 0
 
 
+def apart(A, B, far=.3):
+    """Largest distance from A's surface to B's, at corners, edge middles and face middles of A; `far` or more comes back as `far`.
+    A lost hole shows on its wall. Points go in small neighbourhoods, each against the triangles near it."""
+    a = A["V"][A["F"]]; P = np.unique(np.round(np.r_[a.reshape(-1, 3), (a[:, 0] + a[:, 1]) / 2, (a[:, 1] + a[:, 2]) / 2, (a[:, 2] + a[:, 0]) / 2, a.mean(1)], 3), axis=0)
+    T = B["V"][B["F"]]; T = T[np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) > 1e-7]; lo, hi = T.min(1) - far, T.max(1) + far; worst = 0.0
+    c = np.floor((P - P.min(0)) / max(1.0, float(np.ptp(P, 0).max()) / 24)).astype(int); P = P[np.lexsort(c.T)]; c = c[np.lexsort(c.T)]
+    cut = np.r_[0, np.flatnonzero((np.diff(c, axis=0) != 0).any(1)) + 1, len(P)]
+    for s, e in zip(cut[:-1], cut[1:]):
+        for q in range(s, e, 128):
+            p = P[q:min(e, q + 128)]; t = T[((lo <= p.max(0)) & (hi >= p.min(0))).all(1)]
+            if not len(t): return far
+            for k in range(0, len(t), 4000): d = dist2(p, t[k:k + 4000]) if not k else np.minimum(d, dist2(p, t[k:k + 4000]))
+            worst = max(worst, float(d.max()))
+            if worst >= far * far: return far
+    return worst ** .5
+
+
+def dist2(P, T):
+    """Squared distance of each point to the nearest of these triangles."""
+    o, u, v = T[:, 0], T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; uu, vv, uv = (u * u).sum(1), (v * v).sum(1), (u * v).sum(1); den = uu * vv - uv * uv
+    w = P[:, None] - o; wu, wv = (w * u).sum(2), (w * v).sum(2); p, q = (vv * wu - uv * wv) / den, (uu * wv - uv * wu) / den
+    near = np.where((p >= 0) & (q >= 0) & (p + q <= 1), ((w - p[..., None] * u - q[..., None] * v) ** 2).sum(2), np.inf); h = v - u
+    for r, g, s in ((w, u, uu), (w, v, vv), (w - u, h, (h * h).sum(1))): near = np.minimum(near, ((r - np.clip((r * g).sum(2) / s, 0, 1)[..., None] * g) ** 2).sum(2))
+    return near.min(1)
+
+
+def web_same(folder, O, web, merged):
+    """Is this published mesh the stamped design? Returns (maker's parts found, trouble)."""
+    f = Path(folder); base, model = (read_glb(f / O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb")) for k in ("base", "model")); W = read_glb(web)
+    for b in base + model + W: facts(b); b["box"] = np.r_[b["V"].min(0), b["V"].max(0)]
+    bought = re.compile(O["bought"]) if O.get("bought") else None
+    own = [b for b in base if not (bought and bought.search(b["name"]))]; ov, od = np.array([b["vol"] for b in own]), np.array([b["dims"] for b in own])
+    wb, mb = np.array([b["box"] for b in W]), np.array([b["box"] for b in model]); bad = []; n = 0; seen = {}
+    for b in model:
+        if not ((np.abs(ov - b["vol"]) < max(.5, .005 * b["vol"])) & (np.abs(od - b["dims"]).max(1) < .1)).any(): continue      # not one of the maker's
+        near = np.flatnonzero(np.abs(wb - b["box"]).max(1) < .15)
+        off = None
+        for i in sorted(near, key=lambda i: abs(W[i]["vol"] - b["vol"]))[:3]:      # the same pair at another place gives the same answer
+            c = b["box"][:3]; who = (len(b["V"]), len(W[i]["V"]), round(b["vol"], 1), round(W[i]["vol"], 1), *np.round((b["com"] - c) * 5).astype(int), *np.round((W[i]["com"] - c) * 5).astype(int))
+            if who not in seen: seen[who] = max(apart(b, W[i]), apart(W[i], b))
+            off = seen[who] if off is None else min(off, seen[who])
+            if off < .3: break
+        if off is not None and off < .3: n += 1
+        else: bad.append(f"the maker's part {b['name']} is " + ("not there" if off is None else f"another shape ({off:.2f} mm)") + " in the published mesh")
+    skip = re.compile(merged) if merged else None
+    for b in W:
+        if np.abs(mb - b["box"]).max(1).min() >= .15 and not (skip and skip.search(b["name"])): bad.append(f"published part {b['name']} is not in the design")
+    return n, bad
+
+
 def cmd_origin(a):
     O = origin(a.folder)
-    if not O["model"]["file"].endswith("model.glb.gz"): die("the model here is not a published model.glb.gz")
+    if not a.web and not O["model"]["file"].endswith("model.glb.gz"): die("the model here is not a published model.glb.gz: give it with --web")
     if cmd_verify(a): die("not clean, so it can't go out", 1)
-    S = json.loads((Path(a.folder) / "maker-check.json").read_text()); D = load(a.folder)
+    S = json.loads((Path(a.folder) / "maker-check.json").read_text()); D = load(a.folder); more = {}
+    if a.web:
+        n, bad = web_same(a.folder, O, Path(a.web), a.merged)
+        if not n: bad.append("none of the maker's parts was found, so nothing was compared")
+        if bad: print("\n".join("  " + x for x in bad)); die(f"{len(bad)} differences between the design and the published mesh", 1)
+        print(f"{n} of the maker's parts are in the published mesh, same place and size"); more = {"design_sha256": S["model_sha256"], "parts_compared_with_design": n}; S["model_sha256"] = sha(a.web)
     J = {"kind": O["kind"], "title": S["title"], "name": O["name"], "maker": O["maker"], **({k: O[k] for k in ("of", "by", "request")} if O["kind"] == "mod" else {}), "source": O["base"].get("source", ""),
-         "check": {"on": S["on"], "model_sha256": S["model_sha256"], "source_sha256": S["base_sha256"], "unchanged_parts": D["same"], "bought_parts_replaced": sum(f["kind"] == "bought-replaced" for f in D["findings"]),
+         "check": {"on": S["on"], "model_sha256": S["model_sha256"], "source_sha256": S["base_sha256"], **more, "unchanged_parts": D["same"], "bought_parts_replaced": sum(f["kind"] == "bought-replaced" for f in D["findings"]),
                    "differences": [{"part": f["part"], "what": r["what"], "evidence": r["evidence_kind"]} for f in D["findings"] if f["kind"] not in ("new", "bought-replaced") for r in [rows(a.folder).get(f["id"], {"what": f["form"], "evidence_kind": ""})]]}}
     Path(a.out).write_text(json.dumps(J, indent=1, ensure_ascii=False) + "\n"); print("written:", a.out); return 0
 
@@ -481,7 +540,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest="cmd", required=True)
     e = s.add_parser("export"); e.add_argument("file"); e.add_argument("out")
     for n in ("run", "stamp", "verify", "title", "sheet", "approve"): q = s.add_parser(n); q.add_argument("folder"); n in ("sheet", "approve") and q.add_argument("id", nargs="*" if n == "sheet" else "+"); n == "approve" and q.add_argument("--by", required=True)
-    q = s.add_parser("origin"); q.add_argument("folder"); q.add_argument("out")
+    q = s.add_parser("origin"); q.add_argument("folder"); q.add_argument("out"); q.add_argument("--web"); q.add_argument("--merged")
     a = p.parse_args(); return globals()["cmd_" + a.cmd](a)
 
 
