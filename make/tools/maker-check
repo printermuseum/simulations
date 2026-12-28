@@ -302,13 +302,18 @@ def approvals(O):
 def mark(f): return hashlib.sha256(json.dumps([f["kind"], f["part"], f["size"], f["at"], f["volume"], f.get("count")]).encode()).hexdigest()[:16]
 
 
+def bought_id(part): return "bought:" + re.sub(r"( ?\(\d+\))+$", "", re.sub(r"^\d{3} ", "", part)).replace(" ", "_")
+def bought_mark(F, g): return hashlib.sha256(json.dumps(sorted([f["volume"], f["size"]] for f in F if f["kind"] == "bought-replaced" and bought_id(f["part"]) == g)).encode()).hexdigest()[:16]
+
+
 def judge(folder, O, F):
     """Each finding: approved, evidence but not approved, or without evidence."""
     R = rows(folder); _, A = approvals(O); state = {}; root = Path(folder).resolve()
     while root != root.parent and not (root / "inputs").is_dir(): root = root.parent
     for f in F:
         r = R.get(f["id"]) or next((v for k, v in R.items() if f["kind"] == "new" and k.startswith("new:") and re.fullmatch(k[4:], f["part"])), None); why = None
-        if f["kind"] == "bought-replaced": state[f["id"]] = ("listed", ""); continue
+        if f["kind"] == "bought-replaced":      # the name filter alone lets nothing through: each name is looked at once
+            g = bought_id(f["part"]); state[f["id"]] = ("listed", "") if A.get(g, {}).get("mark") == bought_mark(F, g) else ("names", g); continue
         if O["kind"] == "mod": pass
         elif not r: why = "no evidence"
         elif r["evidence_kind"].strip() not in (ADDED_KINDS if f["kind"] == "new" else KINDS): why = f"\"{r['evidence_kind']}\" is no evidence"
@@ -338,8 +343,12 @@ def report(folder, O, D):
         print(f"\n{head}: {len(L)}")
         if state == "listed": print("  " + ", ".join(sorted({f["part"][:30] for f in L}))[:600]); continue
         for f in sorted(L, key=lambda f: (f["kind"] == "new", f["part"])): print("  " + show(f) + (f"  [{S[f['id']][1]}]" if state == "open" and S[f["id"]][1] != "no evidence" else ""))
+    if by.get("names"):
+        print("\nIs each of these really a bought part, and none the maker's own? (approve by this id)"); G = {}
+        for f in by["names"]: G.setdefault(S[f["id"]][1], []).append(f)
+        for g, L in sorted(G.items()): print(f"  {g:44} {len(L):3} x  {' x '.join(f'{x:g}' for x in L[0]['size'])} mm  {L[0]['volume']:g} mm³")
     if D["unchecked"]: print(f"\nNOT CHECKED: {len(D['unchecked'])}"); [print("  ", u["part"], "|", u["why"]) for u in D["unchecked"]]
-    return 3 if D["unchecked"] else 1 if by.get("open") or by.get("waits") else 0
+    return 3 if D["unchecked"] else 1 if by.get("open") or by.get("waits") or by.get("names") else 0
 
 
 def cmd_export(a):
@@ -418,10 +427,14 @@ def cmd_sheet(a):
 
 def cmd_approve(a):
     O = origin(a.folder); D = load(a.folder); S = judge(a.folder, O, D["findings"]); p, A = approvals(O); by = {f["id"]: f for f in D["findings"]}
+    names = {bought_id(f["part"]) for f in D["findings"] if f["kind"] == "bought-replaced"}
     for i in a.id:
+        if i in names: continue
         if i not in by: die(f"no finding {i}")
         if S[i][0] == "open": die(f"{i} has no evidence to approve: {S[i][1]}", 1)
-    for i in a.id: A[i] = {"mark": mark(by[i]), "by": a.by, "on": time.strftime("%Y-%m-%d"), "what": show(by[i])}
+    for i in a.id:
+        if i in names: A[i] = {"mark": bought_mark(D["findings"], i), "by": a.by, "on": time.strftime("%Y-%m-%d"), "what": "bought part"}; continue
+        A[i] = {"mark": mark(by[i]), "by": a.by, "on": time.strftime("%Y-%m-%d"), "what": show(by[i])}
     try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(A, indent=1, ensure_ascii=False) + "\n")
     except OSError as e: die(f"approvals can't be written here ({e.strerror}): hand the sheets to the checking session", 1)
     print(len(a.id), "approved in", p); return 0
@@ -443,7 +456,7 @@ def cmd_verify(a):
     S = json.loads(p.read_text()); D = load(a.folder); bad = []
     if S["model_sha256"] != sha(Path(a.folder) / O["model"]["file"]): bad.append("the stamp is for another file")
     if S["kind"] != O["kind"] or S["title"] != title(O): bad.append("kind or title changed")
-    if D["model_sha256"] != S["model_sha256"] or D["unchecked"] or any(s[0] in ("open", "waits") for s in judge(a.folder, O, D["findings"]).values()): bad.append("findings are open")
+    if D["model_sha256"] != S["model_sha256"] or D["unchecked"] or any(s[0] in ("open", "waits", "names") for s in judge(a.folder, O, D["findings"]).values()): bad.append("findings are open")
     print(f"{S['title']}: " + ("; ".join(bad) or "clean")); return 1 if bad else 0
 
 
