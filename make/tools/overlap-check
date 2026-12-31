@@ -111,9 +111,12 @@ def again(d, design, name, volumes, chord):
         except RuntimeError:
             continue
         if f.exists():
+            import gc
             import trimesh
             t = trimesh.load(f, process=True)
             s, _ = ml.solid(np.asarray(t.vertices), np.asarray(t.faces))
+            del t
+            gc.collect()   # trimesh leaves loops behind, 0.3 GB for a big mesh
             if s is not None and not unlike(s, volumes, c):
                 return s
 
