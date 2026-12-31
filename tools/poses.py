@@ -1,16 +1,48 @@
 #!/usr/bin/env python3
-"""poses.py DESIGN.sc OUT_DIR AXIS=JOINT:DEGREES,DEGREES...    e.g.  x=592:5,-300,439 y=590:5,300 z=588:5,20000 e=593:5,90
-JOINT is the joint that drives the axis: a motor, or the slider itself (then the values are millimetres). CHORD=0.2 in front makes a coarser, smaller model.
-Asks SolidCraft where every part stands with each motor joint turned; writes model.glb and poses.json for build_model.py.
-Every joint is driven twice: in a big assembly a few parts follow one drive late.
-The first value of each axis must be small (5 degrees; 170 for a screw with a fine pitch): the turning axes are read from it."""
-import json,struct,subprocess,sys,os
-f,out=sys.argv[1:3]; os.makedirs(out,exist_ok=True); out=os.path.abspath(out); C=lambda c,**p:dict(command=c,params=p)
-cmds=[C("file.export",path=out+"/model.glb",format="glb",chord=float(os.environ.get("CHORD",.08)))]; key=[]
-for a in sys.argv[3:]:
-    ax,r=a.split("="); j,v=r.split(":")
-    for d in [*map(float,v.split(",")),0]: p=f"{out}/p_{ax}_{d:g}.glb"; cmds+=[C("joint.drive",joint=int(j),values=[d])]*2+[C("file.export",path=p,format="glb",chord=2)]; key.append((ax,d,p))
-json.dump({"commands":cmds},open(out+"/run.json","w")); r=subprocess.run(["solidcraft-cli","run",out+"/run.json","--in",f],capture_output=True,text=True)
-if r.returncode: sys.exit(r.stderr[-900:])
-def nodes(p): b=open(p,"rb").read(); n=struct.unpack("<I",b[12:16])[0]; return json.loads(b[20:20+n])["nodes"]
-json.dump({"poses":[dict(axis=a,v=v,nodes=nodes(p)) for a,v,p in key]},open(out+"/poses.json","w"))
+"""poses.py DESIGN.sc OUT_DIR AXIS=JOINT:VALUE,VALUE...    e.g.  x=592:5,-100 y=590:5,100 z=588:5,150 e=593:5,90
+JOINT is the number or the name (joint.list) of the joint that drives the axis. Take the slider itself: its values are millimetres and "deg_per_mm" in
+machine.json is 1. A motor works too (values in degrees), but only if driving it really moves the slider: that is checked, and a pose that
+moves nothing or does not come back stops the run. CHORD=0.2 in front makes a coarser, smaller model.
+Asks SolidCraft where every part stands with each joint moved; writes model.glb and poses.json for build_model.py. Every joint is driven
+twice: in a big assembly a few parts follow one drive late. The first value of each axis must be small (5; 170 degrees for a screw with a
+fine pitch): the turning axes are read from it. Finished axes are kept while design and values stay the same, so a run that was cut off goes on."""
+import hashlib,json,struct,subprocess,sys,os
+from pathlib import Path
+CLI=os.environ.get("SOLIDCRAFT_CLI") or str(Path(__file__).resolve().parents[1]/"make/tools/sc")
+def nodes(p):
+    b=Path(p).read_bytes(); n=struct.unpack("<I",b[12:16])[0]; return json.loads(b[20:20+n])["nodes"]
+def places(N):
+    "assembly path of every body -> its place in mm"
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools")); from meshlib import matrix; import collections; import numpy as np
+    up={c:i for i,x in enumerate(N) for c in x.get("children",[])}; seen=collections.Counter(); out={}
+    for i,x in enumerate(N):
+        if "mesh" not in x: continue
+        M,k,j=np.eye(4),[],i
+        while j is not None: M=matrix(N[j])@M; k+=[N[j].get("name","")] if j in up else []; j=up.get(j)      # the top is named after the file: another name in every pose
+        k="/".join(reversed(k)); seen[k]+=1; M[:3]*=1000; out[k,seen[k]]=M
+    return out
+def furthest(A,B):
+    "the biggest change of place between two poses, in mm at 10 mm from each part's zero point"
+    import numpy as np
+    if A.keys()!=B.keys(): return float("inf")
+    return max((float(np.abs((A[k]-B[k])@np.array([[0,10,0,0],[0,0,10,0],[0,0,0,10],[1,1,1,1]]))[:3].max()) for k in A),default=0)
+def main():
+    if len(sys.argv)<4 or "-h" in sys.argv or "--help" in sys.argv: sys.exit(__doc__)
+    f,out=sys.argv[1:3]; out=Path(out).resolve(); out.mkdir(parents=True,exist_ok=True); C=lambda c,**p:dict(command=c,params=p); chord=float(os.environ.get("CHORD",.08)); stamp=hashlib.sha256(Path(f).read_bytes()).hexdigest()
+    def run(name,what,cmds,files):
+        mark=out/f"{name}.done"; what=json.dumps([stamp,what])
+        if mark.exists() and mark.read_text()==what and all(p.exists() for p in files): print(name,"kept from before",flush=True); return
+        mark.unlink(missing_ok=True); (out/"run.json").write_text(json.dumps({"commands":cmds})); r=subprocess.run([CLI,"run",str(out/"run.json"),"--in",f],capture_output=True,text=True)
+        if r.returncode: sys.exit((r.stderr or r.stdout)[-900:])
+        mark.write_text(what)
+    run("model",chord,[C("file.export",path=str(out/"model.glb"),format="glb",chord=chord)],[out/"model.glb"]); base=places(nodes(out/"model.glb")); poses=[]
+    for a in sys.argv[3:]:
+        ax,r=a.split("=",1); j,v=r.rsplit(":",1); V=[*map(float,v.split(",")),0]; files=[out/f"p_{ax}_{d:g}.glb" for d in V]
+        run(ax,a,[c for d,p in zip(V,files) for c in [C("joint.drive",joint=int(j) if j.isdigit() else j,values=[d])]*2+[C("file.export",path=str(p),format="glb",chord=2)]],files)
+        for d,p in zip(V,files):
+            N=nodes(p); far=furthest(base,places(N)); poses.append(dict(axis=ax,v=d,nodes=N))
+            if d and far<.001: (out/f"{ax}.done").unlink(); sys.exit(f"{ax}: driving joint {j} to {d:g} moved nothing. Is it linked to the slider? Drive the slider of this axis itself (values in mm, deg_per_mm 1).")
+            if not d and far>.02: (out/f"{ax}.done").unlink(); sys.exit(f"{ax}: with joint {j} back at 0 a part stands {far:.2f} mm from where the design was saved. Save the design with every joint at 0, and look for a part that stays behind.")
+        print(f"{ax}: moves, and comes back",flush=True)
+    (out/"poses.json").write_text(json.dumps({"poses":poses}))
+if __name__=="__main__": main()

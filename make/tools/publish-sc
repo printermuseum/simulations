@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""publish-sc DESIGN.sc COLLECTION/brands/BRAND/MODEL/model/NAME.sc [--parts-name printer-parts]: a design in its public place, every link still good.
+
+A design names its linked files by their way from its own folder, so a plain copy breaks them all. This copies the design and every design
+and STEP file it links to (into library/ and maker-step/ beside it, links inside those too), points links into a clone of printer-parts at
+printer-parts/ beside the collection, and changes nothing else in the files. Your own files stay as they are.
+Stops, without writing the design, when a linked file is missing, two different files want one name, or a full path of your computer is left.
+Exit 0 all links good, 1 something to mend. Then look with links.py and health."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+PRIVATE = re.compile(r'"(?:/(?:home|Users|root|mnt|var|tmp|media|srv|data)/|~/|[A-Za-z]:\\\\)[^"]*"')
+FAULTS = []
+
+
+def links(document):
+    """Every path of a linked file, wherever the format keeps it."""
+    if isinstance(document, dict):
+        for k, v in document.items():
+            if k == "path" and isinstance(v, str) and v.lower().endswith((".sc", ".step", ".stp")):
+                yield v, document.get("file_sha256")
+            else:
+                yield from links(v)
+    elif isinstance(document, list):
+        for v in document:
+            yield from links(v)
+
+
+def parts_clone(file):
+    return next((p for p in file.parents if (p / "parts.json").is_file()), None)
+
+
+class Publisher:
+    def __init__(self, out, parts):
+        self.folder, self.parts, self.done, self.names, self.files = out.parent, parts, {}, {}, {}
+
+    def put(self, source, target):
+        """Queue `source` for `target`; gives the sha256 it will have there."""
+        source = source.resolve()
+        if source in self.done:
+            return self.done[source]
+        if self.names.setdefault(target, source) != source:
+            FAULTS.append(f"{source.name}: two different files want {target.relative_to(self.folder)}; rename one")
+        self.done[source] = None
+        data = source.read_bytes()
+        if source.suffix.lower() == ".sc":
+            data = self.rewrite(source, target, data)
+        self.files[target] = data
+        self.done[source] = hashlib.sha256(data).hexdigest()
+        return self.done[source]
+
+    def rewrite(self, source, target, data):
+        import io
+        z = zipfile.ZipFile(io.BytesIO(data))
+        text = old = z.read("document.json").decode()
+        for path, was in dict(links(json.loads(text))).items():
+            there = (source.parent / path).resolve()
+            step = not path.lower().endswith(".sc")
+            if not there.is_file():
+                if step and (was is None or f"blobs/{was}" in old):        # stored inside; the path only says where it came from
+                    new, now = "maker-step/" + path.replace("\\", "/").rsplit("/", 1)[-1], was
+                else:
+                    FAULTS.append(f"{source.name}: linked file {path} is missing")
+                    continue
+            elif parts_clone(there) and not step:
+                clone = parts_clone(there)
+                new, now = os.path.relpath(self.parts / there.relative_to(clone), target.parent), was
+            else:
+                goal = self.folder / ("maker-step" if step else "library") / there.name
+                now = self.put(there, goal)
+                if now is None:
+                    FAULTS.append(f"{source.name}: links to itself through {path}")
+                    continue
+                new = os.path.relpath(goal, target.parent)
+            text = re.sub(r'("path"\s*:\s*)' + re.escape(json.dumps(path, ensure_ascii=False)), lambda m: m[1] + json.dumps(Path(new).as_posix(), ensure_ascii=False), text)
+            if was and now and was != now and was == hashlib.sha256(there.read_bytes()).hexdigest():
+                text = text.replace(was, now)       # a linked design whose own links were rewritten is another file now
+        for hit in PRIVATE.findall(text):
+            FAULTS.append(f"{source.name}: holds a full path of this computer: {hit}")
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as o:
+            for i in z.infolist():
+                d = z.read(i)
+                if i.filename == "document.json":
+                    d = text.encode()
+                elif i.filename == "cache/model.json":      # the stored shapes belong to the document they were made from: the same one, but for the paths
+                    d = d.replace(hashlib.sha256(old.encode()).hexdigest().encode(), hashlib.sha256(text.encode()).hexdigest().encode())
+                o.writestr(i, d, compress_type=i.compress_type)
+        return out.getvalue()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("design", type=Path)
+    ap.add_argument("out", type=Path)
+    ap.add_argument("--parts-name", default="printer-parts", help="folder name of the parts library beside the collection")
+    o = ap.parse_args()
+    out = o.out.resolve()
+    if out == o.design.resolve() or out.suffix != ".sc":
+        ap.error("the second name is the new .sc file in the collection")
+    root = next((p for p in out.parents if (p / ".git").exists()), None) or next((p.parent for p in out.parents if p.name == "brands"), None)
+    if not root:
+        ap.error(f"{out} is not inside a clone of the collection")
+    P = Publisher(out, root.parent / o.parts_name)
+    P.put(o.design, out)
+    if FAULTS:
+        print("\n".join(dict.fromkeys(FAULTS)))
+        print(f"publish-sc: {len(set(FAULTS))} faults, nothing written")
+        return 1
+    for target, data in P.files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    gone = 0
+    for target, data in P.files.items():
+        if target.suffix.lower() == ".sc":
+            for path, _ in links(json.loads(zipfile.ZipFile(target).read("document.json"))):
+                if path.lower().endswith(".sc") and not (target.parent / path).is_file():
+                    gone += 1
+                    print(f"{target.name} -> {path}: not there. Is printer-parts cloned beside the collection?")
+    print(f"publish-sc: {out.name} and {len(P.files) - 1} linked files written, {gone} links broken")
+    return int(bool(gone))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

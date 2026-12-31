@@ -13,7 +13,7 @@ For more than twelve findings of one kind on a model, the checker groups matchin
 
 Each finding gives the body or route name, XYZ in millimetres and a PNG under `work/out/<model stem>/`. Use `--pictures DIR` to separate runs. The six views show the offending part in orange, the reported point in red, nearby round bodies in blue and other part bounds in grey. Route lines connect saved anchors. The diagrams omit slack curves, holes and threads. Follow the current output's picture list since older files can remain in the directory.
 
-JSON contains `model`, `coverage`, `findings` and `allowed`. Each finding has `kind`, `part`, `mm`, `problem`, `picture` and, for faces and wire ends, `side`. To accept a wire span or bend, supply its exact printed name and a reason, for example `--allow "Y lead 3=held under tension by the spring"`. Repeat as needed. This records the reason in the summary and JSON. It cannot excuse guides, bare faces, loose ends or empty sleeves.
+JSON contains `model`, `coverage`, `findings` and `allowed`. Each finding has `kind`, `part`, `mm`, `problem`, `picture` and, for faces and wire ends, `side`. To accept a wire span or bend, supply its exact printed name and a reason, for example `--allow "Y lead 3=held under tension by the spring"`. Repeat as needed. This records the reason in the summary and JSON. A back face inside a housing whose outside is at most 25 mm behind it (JSON `covered`) can be excused as `--allow "BOARD NAME back=faces the wall of its box"`. Guides, other bare faces, loose ends and empty sleeves cannot be excused.
 
 ## What the checks mean
 

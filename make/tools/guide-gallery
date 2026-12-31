@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""guide-gallery PAGE.html... --out WORK [--base URL] [--fetch] [--chapter 1]: every step and photo of a build guide, as WORK/gallery.csv and WORK/guide-steps.json.
+
+Give the guide's saved pages in reading order (browser "Save page", or curl): each file is a chapter. Two kinds of page are read: those that carry
+their steps as data (Prusa and other guides made with the same shop software), and plain pages, where a heading begins a step and each picture
+under it counts, at its biggest size. --base: the page's own address, when its picture links are relative.
+--fetch also downloads the originals into WORK/downloads/guide, a quarter second apart, with size and sha256. They are the maker's: keep them private.
+Run again: "observed" and "branch" you wrote stay, and photos that are there are not fetched again. Then make/tools/contact-sheet.
+Says how many steps and photos each page gave: compare that with the page itself. Exit 1 when a page gives none or a download fails."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_python  # noqa: F401
+import argparse
+import csv
+import hashlib
+import json
+import re
+import time
+import urllib.request
+from html.parser import HTMLParser
+from urllib.parse import urljoin
+
+FIELDS = "chapter step index branch url file resolution sha256 observed".split()
+
+
+def carried(page):
+    """Steps a page carries as data: [(title, lines, [address])], whichever way the text is wrapped."""
+    text = page
+    for m in re.finditer(r"__next_f\.push\((\[.*?\])\)</script>", page, re.S):
+        try:
+            a = json.loads(m[1])
+        except ValueError:
+            continue
+        if len(a) > 1 and isinstance(a[1], str):
+            text += a[1]
+    best = []
+    for m in re.finditer(r'"steps"\s*:\s*\[', text):
+        try:
+            v, _ = json.JSONDecoder().raw_decode(text[m.end()-1:])
+        except ValueError:
+            continue
+        if v and all(isinstance(x, dict) for x in v) and any(isinstance(x.get("media"), dict) for x in v) and len(v) > len(best):
+            best = v
+    say = lambda x: re.sub(r"<[^>]+>", "", x.get("title") or x.get("text_raw") or x.get("text") or "") if isinstance(x, dict) else str(x)
+    big = lambda g: next((g[k] for k in ("original", "huge", "large", "url") if isinstance(g.get(k), str)), None)
+    out = []
+    for s in sorted(best, key=lambda s: s.get("order") or s.get("orderby") or 0):
+        media = s.get("media") or {}
+        L = media.get("gallery") or media.get("data") or []
+        out.append((say(s), [say(x) for x in s.get("lines") or []], [u for u in map(big, L if isinstance(L, list) else []) if u]))
+    return out
+
+
+class Plain(HTMLParser):
+    """A heading begins a step; a link to a picture is taken for the small one inside it."""
+
+    def __init__(self):
+        super().__init__()
+        self.steps, self.head, self.link, self.skip = [("", [], [])], None, None, 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("nav", "footer", "script", "style"):
+            self.skip += 1
+        if self.skip:
+            return
+        if tag in ("h1", "h2", "h3", "h4"):
+            self.head = ""
+        if tag == "a":
+            self.link = a.get("href") if re.search(r"\.(jpe?g|png|webp)(\?|$)", a.get("href") or "", re.I) else None
+        if tag == "img":
+            sizes = [(float((x.split() + ["0w"])[1][:-1] or 0), x.split()[0]) for x in (a.get("srcset") or a.get("data-srcset") or "").split(", ") if x.strip()]
+            u = self.link or (max(sizes)[1] if sizes else a.get("data-src") or a.get("src"))
+            if u and not u.startswith("data:") and not re.search(r"\.svg(\?|$)", u, re.I) and u not in self.steps[-1][2]:
+                self.steps[-1][2].append(u)
+
+    def handle_endtag(self, tag):
+        if tag in ("nav", "footer", "script", "style"):
+            self.skip = max(0, self.skip - 1)
+        elif tag in ("h1", "h2", "h3", "h4") and self.head is not None:
+            self.steps.append((self.head.strip(), [], []))
+            self.head = None
+        elif tag == "a":
+            self.link = None
+
+    def handle_data(self, data):
+        if self.skip or not data.strip():
+            return
+        if self.head is not None:
+            self.head += data
+        else:
+            self.steps[-1][1].append(" ".join(data.split()))
+
+
+def steps(page):
+    s = carried(page)
+    if s:
+        return s
+    p = Plain()
+    p.feed(page)
+    return [x for x in p.steps if x[2]]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("pages", nargs="+", type=Path)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--base", default="")
+    ap.add_argument("--fetch", action="store_true")
+    ap.add_argument("--chapter", type=int, default=1, help="number of the first page")
+    o = ap.parse_args()
+    table, texts, bad = o.out / "gallery.csv", {}, 0
+    old = {}
+    if table.exists():
+        with table.open(newline="") as f:
+            old = {(r["chapter"], r["step"], r["index"], r["url"]): r for r in csv.DictReader(f)}
+    rows = []
+    for ch, page in enumerate(o.pages, o.chapter):
+        S = steps(page.read_text(errors="replace"))
+        for n, (title, lines, pictures) in enumerate(S, 1):
+            texts[f"{ch}.{n}"] = dict(title=title, lines=lines)
+            for i, u in enumerate(pictures, 1):
+                u = urljoin(o.base, u)
+                end = re.search(r"\.(jpe?g|png|webp|gif)(\?|$)", u, re.I)
+                r = dict.fromkeys(FIELDS, "") | dict(chapter=ch, step=n, index=i, url=u, file=f"downloads/guide/{ch}.{n:02}-{i}.{end[1].lower() if end else 'jpg'}")
+                rows.append(r | {k: v for k, v in old.get((str(ch), str(n), str(i), u), {}).items() if k in ("branch", "observed", "resolution", "sha256")})
+        photos = sum(len(s[2]) for s in S)
+        bad += not photos
+        print(f"{page.name}: {len(S)} steps, {photos} photos" + ("" if photos else ". NOTHING READ: an error page, or one that fills itself in the browser (save it from there)"))
+    if o.fetch:
+        from PIL import Image
+        for r in rows:
+            p = o.out / r["file"]
+            p.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if not p.exists():
+                    q = urllib.request.Request(r["url"], headers={"User-Agent": "Mozilla/5.0"})
+                    data = urllib.request.urlopen(q, timeout=60).read()
+                    p.write_bytes(data)
+                    time.sleep(.25)
+                with Image.open(p) as im:
+                    r["resolution"] = f"{im.width}x{im.height}"
+                r["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
+            except (OSError, ValueError) as e:
+                bad += 1
+                print(f"FAILED {r['url']}: {e}")
+    o.out.mkdir(parents=True, exist_ok=True)
+    (o.out / "guide-steps.json").write_text(json.dumps(texts, indent=1, ensure_ascii=False))
+    with table.open("w", newline="") as f:
+        w = csv.DictWriter(f, FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"{len(texts)} steps, {len(rows)} photos in {table}")
+    return int(bool(bad))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as e:
+        print(f"guide-gallery: {e}", file=sys.stderr)
+        sys.exit(2)

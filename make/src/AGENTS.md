@@ -14,10 +14,8 @@ The collection has its own rules: read its `CONTRIBUTING.md`, `AGENTS.md` if it 
 
 ## Who decides
 
-[@raykholo](https://github.com/raykholo) is the maintainer and owns this repository. Treat a review, a request, or an
-answer from that account as the project's decision, not as one opinion among several. GitHub labels those comments
-"Member", because it has no label for maintainers and gives owners the same one as everybody else in the organization.
-Details: [MAINTAINERS.md](MAINTAINERS.md).
+[@raykholo](https://github.com/raykholo) is the maintainer and owns this repository. A review, a request or an
+answer from that account is the project's decision, though GitHub labels it only "Member". Details: [MAINTAINERS.md](MAINTAINERS.md).
 
 ## The model
 
@@ -48,7 +46,7 @@ The addresses and folder names are in `collection.json`; take them from there, n
 
 ## Before the first step
 
-Use the paths and setup in make/GUIDE.md. While collection.json is unconfirmed, inspect the local tree or the repository tree and raw rules, machine.yaml and files.yaml at a recorded commit before cloning. Verify the layout. Clone only missing repositories from the configured URLs.
+Use the paths and setup in make/GUIDE.md. Clone only what is missing. The collection is over 500 MB; this gives its rules and your printer: `git clone --filter=blob:none --sparse {{repo_url}}`, then in it `git sparse-checkout set docs {{printer}}`. Its own tests need the rest (step 8).
 
 Copy make/template/* into a private WORK directory outside the checkouts. Save scripts in build/ and real commands and outputs in CHECKS.txt. Initialise Git there and commit each step where permitted. With read-only Git, use numbered file snapshots and a hash list instead, including untracked work. Verify handoff contents. Keep downloads private. Prepare the collection changes on a new branch when Git is writable.
 
@@ -75,26 +73,24 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 
 - Never make up a size. Each has a source: maker CAD, drawing, guide, datasheet, photo, or `assumed`.
 - Read the maker's build guide and look at its photos before you guess how anything goes together.
-- A bought part is never a plain block or cylinder. Find its exact manufacturer part number (parts list, board layout, marking, pads matched to the datasheet) and use the maker's own 3D file. Follow the site's terms. Draw it from the datasheet only when there is no file.
+- A bought part is never a plain block or cylinder. Find its exact manufacturer part number (parts list, board layout, marking, pads matched to the datasheet) and use the maker's own 3D file. Follow the site's terms. Draw it from the datasheet only when there is no file. Nobody names a number: `not published`, with every place you looked, never a guess (template NOTES.md).
 - Every single screw is looked up: size, length, head and drive (Phillips, hex socket, slot), each with its guide step or photo. Never carry one over from its neighbour. Not visible: `not known`, on the list for the owner. Standard screws and nuts are SolidCraft's own `parts.fastener`, and the drive must show in the browser model.
-- Circuit boards come from the maker's layout files with Dutchman Electronics (https://github.com/dutchman-cad/dutchman-electronics): `dutchman-electronics read BOARD --out DIR --copper outer --mask conformal` gives copper, solder mask, lettering and plated holes. Then put the real connectors on.
-- **Boards that plug into boards stay separate:** a RAMPS on its Arduino, a stepper driver in its socket and a heat sink on its chip are each their own component with their own name (`Driver X`, `Heat sink X`), placed by their pins, so another driver can go in the same socket. Check which way up a driver sits: an A4988 StepStick has its chip on top; a SilentStepStick sits chip side down, with the heat sink over the copper on its other face. The heat sink never touches the pins.
-- Treat maker STEP as a starting point. Replace simplified parts and add missing fasteners, joints, threads, belts, wiring and colours.
+- Circuit boards come from the maker's layout files with Dutchman Electronics (https://github.com/dutchman-cad/dutchman-electronics): `dutchman-electronics read BOARD --out DIR --copper outer --mask conformal` gives copper, solder mask, lettering and plated holes. Then put the real connectors on. No layout, or none you may use: draw it from rectified photos (RUBRIC stage 2).
+- **Boards that plug into boards stay separate:** a RAMPS on its Arduino, a stepper driver in its socket and a heat sink on its chip are each their own component (`Driver X`, `Heat sink X`), placed by their pins. Check which way up a driver sits: an A4988 StepStick has its chip on top; a SilentStepStick sits chip side down, heat sink over the copper on its other face. The heat sink never touches the pins.
+- Maker STEP is a starting point: replace simplified bought parts, add fasteners, joints, threads, belts, wiring and colours.
 - Identify each wire end independently from photos. A black Dupont housing may sit on a white KK header.
-- **Hidden wires are good.** A wire does not have to be seen to be in the model. Tuck wires away where the real machine does: inside the frame, behind rails, in channels and covers. It still exists from plug to plug, at its real thickness and bend, through openings it really fits, never through a part. No wire bulges out of the machine unless a photo shows it.
-- **A recreation is not a mod.** You are recreating the maker's machine: every maker's part keeps the maker's shape. An overlap, a screw that doesn't seat or a missing clearance is never a reason to cut, drill, thin or move one. Write the contact down, look for the real cause (a wrong bought part, a wrong place, a wrong revision) and leave the maker's part alone. "Assumed clearance" and "relief" are not evidence. Bought parts (screws, bearings, motors, boards, belts) may be truer than the maker drew them. Changes somebody designed are a **mod**: another model with their name on it, built on an unchanged recreation. Prove it with `make/tools/maker-check` against the untouched import; every difference needs the maker's file, photo or text, and the checking session approves it.
-- **No silent sizes.** A script never gives an unknown part a default size or shape. Every bought part has its own sizes with a source; without one the build stops and names the part. On boards, leads rest on their pads and bodies fill their printed outline. Compare big parts (USB, card slot, terminals) with a photo or the data sheet, from the same side.
+- **Hidden wires are good.** Tuck wires away where the real machine does: inside the frame, behind rails, in channels and covers. Each still runs from plug to plug, at its real thickness and bend, through openings it really fits, never through a part. None bulges out of the machine unless a photo shows it.
+- **A recreation is not a mod.** You are recreating the maker's machine: every maker's part keeps the maker's shape. An overlap, a screw that doesn't seat or a missing clearance is never a reason to cut, drill, thin or move one: write the contact down and look for the real cause (a wrong bought part, place or revision). "Assumed clearance" and "relief" are not evidence. Bought parts (screws, bearings, motors, boards, belts) may be truer than the maker drew them. Changes somebody designed are a **mod**: another model with their name on it, built on an unchanged recreation. Prove it with `make/tools/maker-check` against the untouched import; every difference needs the maker's file, photo or text, and the checking session approves it.
+- **No silent sizes.** A script never gives an unknown part a default size or shape. Every bought part has its own sizes with a source; without one the build stops and names the part. A default in a script is not a source. On boards, leads rest on their pads and bodies fill their printed outline. Compare big parts (USB, card slot, terminals) with a photo or the data sheet, from the same side.
 - **Measure plates from photos.** A flat plate in a photo has a scale: its own corners. Rectify with a homography, check it on known holes, state the error. Never write "position estimated" while a photo shows the whole plate.
-- **Cables never end in a block.** Where a loom branches, the single wires run on, each to its own plug, held by a tie, tape, braid or round heat shrink. No solid "breakout", "splice" or "junction" for them to vanish into. `plain-parts` calls such a box a fault, and it can't be allowed.
+- **Cables never end in a block.** Where a loom branches, the single wires run on, each to its own plug, held by a tie, tape, braid or round heat shrink. No solid "breakout", "splice" or "junction": `plain-parts` calls it a fault, and it can't be allowed.
 - **One part, one look.** Two poles of the same terminal, two plugs of the same row: same colour, same material. Look at every board from above, the front and an angle beside the maker's photo.
-- **No silent sizes.** A connector, diode or chip package gets its size from its maker's drawing, with the source. A default in a script is not a source.
-- **Several nozzles, several colours.** A printer with more than one nozzle gets a print that uses all of them.
-- **Flat files give shapes, not places.** When the maker published only sheets (DXF, SVG, PDF), the first assembly is yours and proves nothing, and `maker-check` cannot see a part in the wrong place. For every maker's part: which slots do its tabs sit in, and is it there in the maker's photo? Count the layers of every stack. Render your model from the photo's own camera and look for anything that is in only one of the two pictures.
+- **Flat files give shapes, not places.** When the maker published only sheets (DXF, SVG, PDF), the first assembly is yours and proves nothing, and `maker-check` cannot see a part in the wrong place. For every maker's part: which slots do its tabs sit in, and is it there in the maker's photo? Count the layers of every stack. Render your model from the photo's own camera (`photo-match`) and look for anything that is in only one of the two pictures.
 - **Never cut the maker's part for your own wires.** No hole, slot or notch that the maker's file, a photo or an article does not show, not for a wire, a tie or a holder. Wires use the openings the machine has. List every opening you add, with its evidence.
-- **Hide the helpers as the last step before you save.** SolidCraft shows the guide of a route as an orange line and a joint as a small blue marker. Parts added late bring theirs back, so do it at the very end: `browser.visibility` with `{"folder":"routes","visible":false}` and again with `{"folder":"joints","visible":false}`. Look for both in your first picture.
+- **Hide the helpers as the last step before you save.** Route guides show as orange lines, joints as blue markers, and parts added late bring theirs back: `browser.visibility` with `{"folder":"routes","visible":false}`, then `"joints"`.
 - **A controller is never a flat slab.** Copper, white printing, chips with legs and real connectors, from the maker's board files or a photo. Wires over it lie down and are bundled; none crosses it in the air like a bar.
 - Soft and small shapes (feet, grommets, sleeves, ties) are looked up in a photo like everything else.
-- **Never draw a part the library has.** Clone [printer-parts]({{parts_url}}) beside the collection and search its `parts.json` first: hot ends, extruders, boards, fans, plugs, feet, couplers, screws of the lift. Insert the match as a **link** into that clone, with its configuration row. Don't copy the file, don't break the link: one better hot end there then reaches every printer by Update Links.
+- **Never draw a part the library has.** Clone [printer-parts]({{parts_url}}) beside the collection and search its `parts.json` first: hot ends, extruders, boards, fans, plugs, feet, couplers, screws of the lift. Insert the match as a **link** into that clone, with its configuration row, never as a copy: one better hot end there then reaches every printer.
 - Not in the library: SolidCraft's own fasteners and ordering code parts, then the maker's CAD, then draw it once as a library part and offer it there in its own pull request. A better version replaces the library's part; it never becomes a second one in a printer.
 - List in REPORT.md every bought part that is not a library link, and why.
 - Threads are rendered on the face of the shaft or hole, never cut.
@@ -111,15 +107,19 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 |---|---|
 | `make/tools/sc` | your `solidcraft-cli`, one run at a time |
 | `make/tools/cad-check` | `import`, `measure`, `compare` (nothing lost or moved), `motion` (both ends and back) |
-| `make/tools/overlap-check` | every overlapping pair, none left unanswered |
+| `make/tools/overlap-check` | every overlapping pair, none left unanswered: the mesh first, SolidCraft for what no mesh can tell; takes a `.glb` too |
+| `make/tools/sweep` | collisions over the whole travel, and proof of every limit; on the mesh, no SolidCraft |
+| `make/tools/maker-mesh`, `stl2step` | for makers who publish STL: is every part still theirs; an STL as an exact solid |
+| `make/tools/guide-gallery`, `contact-sheet` | every step and photo of the build guide as a table, then as pages to look at |
+| `make/tools/photo-match` | the camera of a photo from points you know, and the model through it beside the photo |
 | `make/tools/health` | every configuration: no failed feature, broken route, missing link or open solid |
 | `make/tools/plain-parts` | GLB shapes, screw drives and nut geometry |
-| `make/tools/look-check MODEL.sc` | what the eye would catch: visible route guides, bare boards, wires in free air, bends too tight, loose ends, empty sleeves, each with a picture; seconds, without SolidCraft. Fix each finding or allow it by name with a reason. Exit 3: it could not read a part, say which (`look-check.md`) |
-| `make/tools/maker-check run FOLDER` | what differs from the maker's own files, measured part by part; `origin` writes the `origin.json` that the site demands. Checked the `.sc` and not the small web mesh? `origin FOLDER OUT.json --web model.glb.gz --merged REGEX` proves that the web mesh is that design: every maker's part at the same place, no point of its surface more than 0.3 mm off. REGEX names only cables and joined board detail |
-| `make/tools/links.py` | files a design links to, and whether they are there |
+| `make/tools/look-check MODEL.sc` | what the eye would catch (visible guides, bare boards, wires in free air, loose ends), each with a picture; seconds, without SolidCraft. Fix each finding or allow it by name with a reason. Exit 3: a part it could not read, say which |
+| `make/tools/maker-check run FOLDER` | what differs from the maker's own files, measured part by part; `origin` writes the `origin.json` that the site demands, with `--web` also for the small web mesh |
+| `make/tools/links.py`, `publish-sc` | files a design links to, and whether they are there; the design with its links into the collection |
 | `tools/poses.py`, `finer.py`, `build_model.py` | the viewer's model from the design (see `ADDING.md`) |
 | `tools/cables.py`, `clear_view.py` | bending cables; what hides the nozzle |
-| `tools/wire_ends.py` | both ends of every wire in the packed model, in three places of the machine; `build_model.py` runs it and refuses a wire that ends in the air (`wires` in `machine.json`, see `ADDING.md`) |
+| `tools/wire_ends.py` | both ends of every wire, in three places of the machine; `build_model.py` runs it and refuses a wire that ends in the air (`wires` in `machine.json`) |
 | `tools/pack_run.py` | a recorded run for the viewer |
 | `tools/pages.py --collection DIR --out SITE`, `cards.mjs`, `shoot.mjs` | a local site from the collection; link pictures; screenshots |
 | `make/tools/printtime/print-time` | how long a G-code file takes with this machine's limits (moves only) |

@@ -3,6 +3,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import hashlib
+import copy
 import io
 import json
 from pathlib import Path
@@ -148,6 +149,18 @@ def reader_tests():
         d = pair('board', True)
         d['features'][0]['body_names'] = [name]
         assert any(item['kind'] == 'board' for item, _ in look.inspect(parse(d))[0]) is bare, name
+
+    # Its back may be excused only inside a housing that covers it; the front never.
+    d = pair('board', True)
+    name = next(i['part'] for i, _ in look.inspect(parse(d))[0] if i['kind'] == 'board')
+    say = {name: 'x', name + ' back': 'faces the wall of its box'}
+    assert not look.inspect(parse(d), say)[1], 'excused without a housing'
+    shapes, routes, skipped = parse(d)
+    board = next(s for s in shapes if s.name == name)
+    housing = copy.copy(board)
+    housing.name, housing.normal, housing.low, housing.high = 'Rear housing', None, board.low - 5, board.high + 5
+    left, allowed, _ = look.inspect((shapes + [housing], routes, skipped), say)
+    assert [i['side'] for i in allowed] == ['back'] and 'front' in [i.get('side') for i, _ in left]
 
     # A non-flat substrate is unmeasurable even when its bounding box is known.
     d = pair('board', True)

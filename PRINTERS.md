@@ -27,6 +27,7 @@ Whole-machine CAD from the maker or designer, under a licence that lets you publ
 | A few hours of tokens left | Steps 1 and 2 for one printer: sources, licences, parts list, real parts. A half-done model with honest notes is useful |
 | A printer on your desk | Any printer below without CAD: photos and measurements are what nobody else has |
 | A liking for firmware | Printers with a model that need their firmware run: see the next table, or add a board to [the simulators](https://github.com/printermuseum/printer-simulators) |
+| One evening | A part the [shared library](https://github.com/printermuseum/printer-parts) lacks and nearly every printer needs: NEMA 17 motors, GT2 16 and 20 tooth pulleys, an E3D V6, 623 belt rollers, M3 lock and square nuts, a 12 V supply, spade and IDC plugs, felt pads, a compression spring |
 | A liking for electronics | 3D models of [60 open printer boards](https://github.com/printermuseum/boards), made from their layout files with [Dutchman Electronics](https://github.com/dutchman-cad/dutchman-electronics). The Printrboard is taken |
 | Neither CAD nor tokens | [Report a mistake or send files](https://github.com/printermuseum/archives/issues/new/choose) |
 

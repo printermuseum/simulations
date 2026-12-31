@@ -1,0 +1,16 @@
+// photo_view.mjs SCENE_DIR OUT.jpg: draws scene.bin (triangles in mm) as the camera of scene.json sees it. Called by photo-match.
+import fs from "node:fs"; import {createRequire} from "node:module"; import {fileURLToPath} from "node:url";
+const {chromium}=createRequire(process.env.PW+"/")("playwright-core"), [dir,out]=process.argv.slice(2), lib=fileURLToPath(new URL("../../view/lib/",import.meta.url));
+const page=`<!doctype html><script type="importmap">{"imports":{"three":"/lib/three.module.js"}}</script><script type="module">
+import * as THREE from "three"; import {RoomEnvironment} from "/lib/RoomEnvironment.js";
+try{ const {camera:C,looks}=await (await fetch("/scene.json")).json(), P=new Float32Array(await (await fetch("/scene.bin")).arrayBuffer()), [w,h]=C.size, k=Math.min(1,1600/w);
+const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); R.setSize(Math.round(w*k),Math.round(h*k),false); R.setClearColor(0xf4f4f6,1); R.toneMapping=THREE.ACESFilmicToneMapping;
+const S=new THREE.Scene(); S.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),.04).texture; S.environmentIntensity=.7; S.add(new THREE.HemisphereLight(0xffffff,0x8a8f99,.6)); const L=new THREE.DirectionalLight(0xffffff,1.6); L.position.set(...C.at).add(new THREE.Vector3(200,0,500)); L.target.position.set(...C.at).add(new THREE.Vector3(...C.turn[2]).multiplyScalar(500)); S.add(L,L.target);
+let i=0; for(const m of looks){ const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(P.subarray(i,i+=m.n*3),3)); g.computeVertexNormals(); const c=typeof m.colour==="string"?null:m.colour;
+ const e=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c?new THREE.Color(c[0],c[1],c[2]):new THREE.Color(m.colour),opacity:c?c[3]:1,transparent:!!c&&c[3]<1,metalness:Math.min(.75,m.metal),roughness:Math.max(.32,m.rough),side:THREE.DoubleSide})); e.frustumCulled=false; S.add(e)}
+const q=new THREE.PerspectiveCamera(2*Math.atan(h/2/C.focal)*180/Math.PI,w/h,2,20000), [r,d,a]=C.turn; q.matrixAutoUpdate=false; q.matrix.set(r[0],-d[0],-a[0],C.at[0], r[1],-d[1],-a[1],C.at[1], r[2],-d[2],-a[2],C.at[2], 0,0,0,1); q.matrixWorldNeedsUpdate=true;
+q.setViewOffset(w,h,w/2-C.centre[0],h/2-C.centre[1],w,h); q.updateMatrixWorld(true); R.render(S,q); window.done=R.domElement.toDataURL("image/jpeg",.92) }catch(e){window.done="error "+e} </script>`;
+const b=await chromium.launch({executablePath:process.env.CHROME,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]}), p=await b.newPage();
+await p.route("**/*",r=>{const u=new URL(r.request().url()).pathname; if(u==="/") return r.fulfill({body:page,contentType:"text/html"}); const f=u.startsWith("/lib/")?lib+u.slice(5).replace(/[^\w.-]/g,""):dir+"/"+u.slice(1).replace(/[^\w.-]/g,""); return fs.existsSync(f)?r.fulfill({path:f,contentType:f.endsWith(".js")?"text/javascript":f.endsWith(".json")?"application/json":"application/octet-stream"}):r.abort()});
+await p.goto("https://viewer.invalid/"); await p.waitForFunction("window.done",null,{timeout:300000}); const d=await p.evaluate("window.done"); await b.close();
+if(!d.startsWith("data:")){console.error(d); process.exit(1)} fs.writeFileSync(out,Buffer.from(d.split(",")[1],"base64"));

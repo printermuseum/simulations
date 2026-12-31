@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""stl2step IN.stl OUT.step [--name NAME] [--weld 0.0001]: a maker's STL as an exact solid with flat faces, nothing added or smoothed.
+
+For makers who publish STL or OpenSCAD only: import the STEP (cad-check import) and maker-check compares like with like. Every flat area of the
+mesh becomes one face with its real outline and holes. Round things stay the many flats they are in the maker's file. Thin enclosed slits
+(they steer the slicer) are kept as voids. The volume must come out the same, or nothing is written.
+Loose pieces become solids of their own, NAME 1, NAME 2, ... The STL must be in mm.
+--weld: corners nearer than this (mm) are one. Printed threads can need 0.001: SolidCraft then says "needs repair" otherwise.
+Prints one line per solid: triangles, faces, voids, volume, size. Exit 0 written, 1 the mesh is open or broken (see --weld), 2 could not run."""
+import argparse
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_python  # noqa: F401
+import numpy as np
+import trimesh
+
+
+class Broken(Exception):
+    pass
+
+
+def weld(V, F, tol):
+    k, first, inv = np.unique(np.round(V / tol).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    f = inv.ravel()[F]
+    return V[first], f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+
+
+def pieces(V, F):
+    """The mesh in loose pieces, each with an own closed surface (a void is a piece turned inside out)."""
+    up = list(range(len(V)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    for a, b, c in F:
+        up[root(a)] = up[root(b)] = root(c)
+    where = np.array([root(a) for a in F[:, 0]])
+    return [F[where == w] for w in np.unique(where)]
+
+
+def flats(V, F):
+    """Triangles that lie in one plane and hang together get one number; gives the numbers and [(normal, distance)]."""
+    a, b, c = V[F].transpose(1, 0, 2)
+    n = np.cross(b - a, c - a)
+    area = np.linalg.norm(n, axis=1)
+    n /= np.maximum(area, 1e-30)[:, None]
+    edge = defaultdict(list)
+    for i, t in enumerate(F):
+        for k in range(3):
+            edge[tuple(sorted((int(t[k]), int(t[k-2]))))].append(i)
+    if any(len(l) != 2 for l in edge.values()):
+        raise Broken(f"{sum(len(l) == 1 for l in edge.values())} open edges, {sum(len(l) > 2 for l in edge.values())} edges with more than two faces")
+    near = defaultdict(list)
+    for i, j in edge.values():
+        near[i].append(j)
+        near[j].append(i)
+    label, planes = np.full(len(F), -1), []
+    for s in np.argsort(-area):                 # the biggest triangle says best how its plane lies
+        if label[s] >= 0:
+            continue
+        N, D = n[s], n[s] @ V[F[s]].mean(0)
+        label[s], todo = len(planes), [s]
+        while todo:
+            for j in near[todo.pop()]:
+                if label[j] < 0 and abs(V[F[j]] @ N - D).max() < 2e-3 and (n[j] @ N > .998 or area[j] < 1e-3):
+                    label[j] = len(planes)
+                    todo.append(j)
+        planes.append((N, D))
+    return label, planes
+
+
+def outlines(F):
+    """The closed outlines round these triangles; one that touches itself in a corner is cut in two there."""
+    half = {(int(t[k-1]), int(t[k])) for t in F for k in range(3)}
+    out = defaultdict(list)
+    for a, b in half:
+        if (b, a) not in half:
+            out[a].append(b)
+    found = []
+    while out:
+        way = [next(iter(out))]
+        while way:
+            a = way[-1]
+            if a not in out:
+                break
+            b = out[a].pop()
+            if not out[a]:
+                del out[a]
+            if b in way:
+                k = way.index(b)
+                found.append(way[k:])
+                way = way[:k+1] if k or b in out else []
+            else:
+                way.append(b)
+    return [w for w in found if len(w) > 2]
+
+
+def faces(V, F):
+    """[((normal, distance), [outer outline, hole, ...])] of one closed piece."""
+    label, planes = flats(V, F)
+    meets = defaultdict(set)
+    for t, l in zip(F, label):
+        for v in t:
+            meets[int(v)].add(int(l))
+    raw = [outlines(F[label == g]) for g in range(len(planes))]
+    keep = {v for v, s in meets.items() if len(s) > 2}
+    for w in (w for L in raw for w in L):       # between two faces a corner stays only where the edge bends
+        for i, p in enumerate(w):
+            a, b = V[p] - V[w[i-1]], V[w[(i+1) % len(w)]] - V[p]
+            if np.linalg.norm(np.cross(a, b)) > 1e-6 * np.linalg.norm(a) * np.linalg.norm(b) + 1e-9:
+                keep.add(p)
+    done = []
+    for (N, D), L in zip(planes, raw):
+        L = [w for w in ([p for p in w if p in keep] for w in L) if len(w) > 2]
+        turn = lambda w: float(np.cross(V[w], V[np.roll(w, -1)]).sum(0) @ N)
+        outer = sorted((w for w in L if turn(w) > 0), key=turn)
+        holes = [w for w in L if turn(w) <= 0]
+        if len(outer) < 2:
+            if outer:
+                done.append(((N, D), outer + holes))
+            continue
+        from shapely.geometry import Polygon   # several islands in one plane: each hole belongs to the smallest round it
+        x = np.cross(N, np.eye(3)[np.argmin(abs(N))])
+        x /= np.linalg.norm(x)
+        T = np.stack([x, np.cross(N, x)], 1)
+        shape = [Polygon(V[w] @ T).buffer(0) for w in outer]
+        own = [[w] for w in outer]
+        for h in holes:
+            q = Polygon(V[h] @ T).buffer(0).representative_point()
+            i = next((i for i, s in enumerate(shape) if s.contains(q)), None)
+            if i is None:
+                raise Broken("a hole lies in no face")
+            own[i].append(h)
+        done += [((N, D), w) for w in own]
+    return done
+
+
+def volume(V, shell):
+    """Of the solid the faces make: a fan over each outline, so a lost face or hole shows."""
+    return sum(float(np.cross(V[w][1:-1] - V[w][0], V[w][2:] - V[w][0]).sum(0) @ N) * D for (N, D), L in shell for w in L) / 6
+
+
+def write(path, name, V, solids):
+    """solids: [(name, faces, [faces of each void])]"""
+    L = []
+
+    def add(s):
+        L.append(s)
+        return f"#{len(L)}"
+
+    def real(x):
+        s = repr(round(float(x), 7) + 0.)
+        return s if "." in s else s.replace("e", ".E") if "e" in s else s + "."
+    xyz = lambda p: "(" + ",".join(map(real, p)) + ")"
+    point = lambda p: add(f"CARTESIAN_POINT('',{xyz(p)})")
+    direction = lambda p: add(f"DIRECTION('',{xyz(p)})")
+    text = "'" + re.sub(r"[^ -~]", "_", name).replace("'", "''") + "'"
+    app = add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
+    add(f"APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,{app})")
+    product = add(f"PRODUCT({text},{text},'',({add(f'PRODUCT_CONTEXT({chr(39)*2},{app},{chr(39)}mechanical{chr(39)})')}))")
+    made = add(f"PRODUCT_DEFINITION_FORMATION('','',{product})")
+    ctx = add(f"PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')")
+    shape = add(f"PRODUCT_DEFINITION_SHAPE('','',{add(f'PRODUCT_DEFINITION({chr(39)}design{chr(39)},{chr(39)*2},{made},{ctx})')})")
+    mm = add("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+    rad = add("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+    sr = add("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+    fine = add(f"UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-3),{mm},'distance_accuracy_value','')")
+    space = add(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({fine}))GLOBAL_UNIT_ASSIGNED_CONTEXT(({mm},{rad},{sr}))REPRESENTATION_CONTEXT('',''))")
+
+    def shell(fs):
+        corner, line, out = {}, {}, []
+
+        def vertex(i):
+            if i not in corner:
+                corner[i] = add(f"VERTEX_POINT('',{point(V[i])})")
+            return corner[i]
+
+        def edge(a, b):
+            k = min(a, b), max(a, b)
+            if k not in line:
+                d = V[k[1]] - V[k[0]]
+                way = add(f"VECTOR('',{direction(d / np.linalg.norm(d))},1.)")
+                line[k] = add(f"EDGE_CURVE('',{vertex(k[0])},{vertex(k[1])},{add(f'LINE({chr(39)*2},{point(V[k[0]])},{way})')},.T.)")
+            return add(f"ORIENTED_EDGE('',*,*,{line[k]},{'.T.' if a < b else '.F.'})")
+        for (N, D), ways in fs:
+            x = V[ways[0][1]] - V[ways[0][0]]
+            x -= N * (x @ N)
+            o = V[ways[0]].mean(0)
+            plane = add(f"PLANE('',{add(f'AXIS2_PLACEMENT_3D({chr(39)*2},{point(o - N * (o @ N - D))},{direction(N)},{direction(x / np.linalg.norm(x))})')})")
+            bounds = []
+            for k, w in enumerate(ways):
+                loop = add("EDGE_LOOP('',(" + ",".join([edge(w[i-1], w[i]) for i in range(len(w))]) + "))")
+                bounds.append(add(f"{'FACE_BOUND' if k else 'FACE_OUTER_BOUND'}('',{loop},.T.)"))
+            out.append(add(f"ADVANCED_FACE('',({','.join(bounds)}),{plane},.T.)"))
+        return add(f"CLOSED_SHELL('',({','.join(out)}))")
+    breps = []
+    for n, outer, voids in solids:
+        n = "'" + re.sub(r"[^ -~]", "_", n).replace("'", "''") + "'"
+        out = shell(outer)
+        inner = [add(f"ORIENTED_CLOSED_SHELL('',*,{shell(v)},.T.)") for v in voids]
+        breps.append(add(f"BREP_WITH_VOIDS({n},{out},({','.join(inner)}))" if inner else f"MANIFOLD_SOLID_BREP({n},{out})"))
+    zero = add(f"AXIS2_PLACEMENT_3D('',{point((0, 0, 0))},{direction((0, 0, 1))},{direction((1, 0, 0))})")
+    add(f"SHAPE_DEFINITION_REPRESENTATION({shape},{add(f'ADVANCED_BREP_SHAPE_REPRESENTATION({text},({chr(44).join(breps)},{zero}),{space})')})")
+    Path(path).write_text(f"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME({text},'',(''),(''),'stl2step','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n"
+                          + "".join(f"#{i}={s};\n" for i, s in enumerate(L, 1)) + "ENDSEC;\nEND-ISO-10303-21;\n")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("stl", type=Path)
+    p.add_argument("step", type=Path)
+    p.add_argument("--name")
+    p.add_argument("--weld", type=float, default=1e-4)
+    o = p.parse_args()
+    name = o.name or o.stl.stem
+    t = trimesh.load(o.stl, process=False, force="mesh")
+    V, F = weld(np.asarray(t.vertices, float), np.asarray(t.faces), o.weld)
+    if not len(F):
+        raise ValueError(f"{o.stl} holds no triangles")
+    outer, voids = [], []
+    for f in pieces(V, F):
+        a, b, c = V[f].transpose(1, 0, 2)
+        v, fs = float((a * np.cross(b, c)).sum() / 6), faces(V, f)
+        if abs(volume(V, fs) - v) > max(1e-3, 1e-6 * abs(v)):
+            raise Broken(f"a piece holds {v:.4f} mm3 in the mesh and {volume(V, fs):.4f} as flat faces")
+        (outer if v > 0 else voids).append(dict(faces=fs, volume=v, box=np.array([V[f].min((0, 1)), V[f].max((0, 1))]), triangles=len(f), inside=[]))
+    for h in voids:
+        round_it = [q for q in outer if (q["box"][0] < h["box"][0]).all() and (q["box"][1] > h["box"][1]).all()]
+        if not round_it:
+            raise Broken("a piece is inside out")
+        q = min(round_it, key=lambda q: q["volume"])
+        q["inside"].append(h["faces"])
+        q["volume"] += h["volume"]
+    solids = [(name if len(outer) == 1 else f"{name} {i}", q["faces"], q["inside"]) for i, q in enumerate(outer, 1)]
+    write(o.step, name, V, solids)
+    for (n, fs, inner), q in zip(solids, outer):
+        print(f"{n}: {q['triangles']} triangles, {len(fs)} faces, {len(inner)} voids, {q['volume']:.3f} mm3, " + " x ".join(f"{x:.2f}" for x in np.ptp(q["box"], 0)) + " mm")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Broken as e:
+        print(f"stl2step: the mesh is not a clean solid: {e}. Nothing written; try --weld 0.001", file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError) as e:
+        print(f"stl2step: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)

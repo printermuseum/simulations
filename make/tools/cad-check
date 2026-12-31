@@ -15,8 +15,9 @@ Exit status: 0 good, 1 a check failed, 2 the tool could not run.
 """
 import argparse, json, math, os, re, subprocess, sys, tempfile
 from pathlib import Path
+import kit_python
 
-CLI = os.environ.get("SOLIDCRAFT_CLI", "solidcraft-cli")
+CLI = os.environ.get("SOLIDCRAFT_CLI") or str(Path(__file__).resolve().parent / "sc")
 LIMIT = int(os.environ.get("CAD_CHECK_TIMEOUT", "7200"))
 
 

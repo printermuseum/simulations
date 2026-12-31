@@ -7,6 +7,9 @@ against the CAD program's own places. Then tools/wire_ends.py looks whether ever
 model.glb.gz, only model.glb.gz.refused, and the exit code is 1. Parts in "replace" get a plain shape of our own instead of the mesh. Needs numpy."""
 import json,struct,sys,collections,gzip,re
 from pathlib import Path
+if len(sys.argv)!=4: sys.exit(__doc__)
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools"))
+import kit_python
 import numpy as np
 D,MF,OUT=Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]); P=json.loads((D/"poses.json").read_text()); M=json.load(open(MF))
 b=(D/"model.glb").read_bytes(); n=struct.unpack("<I",b[12:16])[0]; G=json.loads(b[20:20+n]); BIN=b[28+n:]; N=G["nodes"]
@@ -47,14 +50,14 @@ def rolling(k,W0,a):
         if best is None or e<best[0]-1e-3: best=(e,s,ride)
     return best[1:]
 print("each axis moves, per unit of its joint:",{a:next((((w[k][1]-W0)[:3,3]/v).round(6).tolist() for k,(i,W0) in H.items() if "mesh" in N[i] and k in w and np.allclose(w[k][1][:3,:3],W0[:3,:3],atol=1e-5) and np.abs((w[k][1]-W0)[:3,3]).max()>.01),None) for a,v,w in poses if v==first[a]})
-CAB=Path(MF).with_name("cables.json"); CAB=json.loads(CAB.read_text()) if CAB.exists() else []; live={c["name"] for c in CAB}   # cables that bend (tools/cables.py): the viewer draws them
+CAB=Path(MF).with_name("cables.json"); CAB=json.loads(CAB.read_text()) if CAB.exists() else []; live={c["name"] for c in CAB}; NAMES=M.get("occurrence_names")   # cables that bend (tools/cables.py): the viewer draws them
 parts=[]; worst=0; count=collections.Counter(); names={}
 for k,(i,W0) in H.items():
     if "mesh" not in N[i]: continue
     name=N[i]["name"]; rides=M.get("rides",{}).get(name)   # a lead the CAD redraws at each pose, tied to what moves with these axes
     if name in live: continue
     r={"n":i,"name":name,"m":[round(float(v),6) for v in W0.T.ravel()],"slide":[]}
-    if name.startswith(("Fan rotor","Fan frame")): r["name"]=name=k.split("/")[-3].split(":")[0]+name[3:9]      # the library fan: PLACE/Fan rotor:1/Fan rotor
+    if name.startswith(("Fan rotor","Fan frame")) and k.count("/")>1: r["name"]=name=k.split("/")[-3].split(":")[0]+name[3:9]      # the library fan: PLACE/Fan rotor:1/Fan rotor
     for f in M.get("fans",{}).values():                  # a rotor turns round its own Z (the export doesn't show joints inside a linked part)
         if f["rotor"]==name: r["spin"]={"by":f["by"],"axis":W0[:3,2].round(9).tolist(),"at":W0[:3,3].round(5).tolist(),"rate":1}
     SW=M.get("switches",[]); lever=next((s for s in SW if s["lever"]==name),None); button=next((s for s in SW if s["button"]==name),None)
@@ -75,7 +78,8 @@ for k,(i,W0) in H.items():
         a,v,w=next(p for p in poses if p[0]==lever["axis"] and p[1]<0 and not np.allclose(p[2][k][1],W0,atol=1e-5)); g,u,c=turn(w[k][1]@np.linalg.inv(W0)); r["spin"]={"by":f"lever{SW.index(lever)}","axis":u,"at":c,"rate":1}; r["slide"]=lever["rides"]
     if button: r["slide"]=button["rides"]
     path=re.sub(r"( ?\(\d+\)|[:#]\d+)+(?=/|$)","",k)      # without copy numbers
-    if M.get("occurrence_names") and re.search(M["occurrence_names"],path): r["name"]=path.split("/")[-2]       # a shared body takes the name of its place: a screw of the removable fan and one of the frame
+    for form,rx in (NAMES.items() if isinstance(NAMES,dict) else [("PLACE",NAMES)]):
+        if rx and re.search(rx,path): r["name"]="/".join(path.split("/")[-2:]) if form=="PLACE/BODY" else path.split("/")[-2]; break       # a shared body takes the name of its place: a screw of the removable fan and one of the frame
     if any("paths" in g for g in M.get("show",{}).values()): r["show"]=[n for n,g in M["show"].items() if re.search(g["paths"],path)]
     r["path"]=path; parts.append(r); count["+".join(r["slide"])+("/spin "+r["spin"]["by"] if "spin" in r else "")]+=1
     for a,v,w in poses:                                  # this rule against the CAD's own place at every pose
@@ -84,6 +88,8 @@ for k,(i,W0) in H.items():
         if a in r["slide"]: T=moved(a,v)@T
         q=np.abs((T@W0-w[k][1])@np.array([[0,5,0,0],[0,0,5,0],[0,0,0,5],[1,1,1,1]]))[:3].max(); worst=max(worst,q)     # its own zero point and 5 mm out along each side
         if q>.02: print("differs",k,a,v,round(q,3))
+still=[a for a,v in M["axes"].items() if "limits" in v and a!="e" and not any(a in r["slide"] for r in parts)]
+if still: sys.exit(f"no part moves with {', '.join(still)}: make a pose of it (tools/poses.py), driving the slider itself")
 # ---- a clean file: only meshes, no names from the CAD, plain shapes of our own for the parts in "replace"
 def acc(i):
     a=G["accessors"][i]; v=G["bufferViews"][a["bufferView"]]; T={5126:np.float32,5125:np.uint32,5123:np.uint16}[a["componentType"]]; k={"SCALAR":1,"VEC3":3}[a["type"]]

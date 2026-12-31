@@ -1,41 +1,50 @@
 #!/usr/bin/env python3
-"""Every overlap in a SolidCraft design, with no pair left unanswered.
+"""Every overlap in a machine, with no pair left unanswered. The mesh first: thousands of pairs in seconds. SolidCraft only for what no mesh can tell.
 
-  overlap-check FILE.sc [--row ROW] [--bodies NAME...] [--against NAME...] [--budget S] [--out REPORT.json]
-  overlap-check FILE.sc --pairs PAIRS.json [--row ROW]     only these pairs, by mesh: [[a, b], ...] or SolidCraft's `unchecked`
+  overlap-check FILE.sc [--row ROW] [--reasons REASONS.csv] [--bodies NAME...] [--out REPORT.json]
+  overlap-check MODEL.glb [--reasons REASONS.csv] [--chord 0.08]        an export or a web model: no SolidCraft, no volumes to compare with
+  overlap-check FILE.sc --pairs PAIRS.json                              only these: [[a, b], ...]
 
-SolidCraft's exact check goes first. One pair can hang it (a countersunk screw flush in its seat, a threaded screw), and
-that pair then eats the time of every pair behind it. So whatever it leaves open is answered here from fine meshes, which
-always finish. Each mesh is trusted only when it is closed and its volume matches the exact body.
+One SolidCraft run gives the volumes and the mesh. A mesh counts only when it is closed and holds what the exact body holds; a body whose mesh
+doesn't is asked again finer, coarser and exactly. The mesh of a design is kept in work/overlap: the same file asked again answers at once.
 
-Answers: overlap; touching (a film thinner than 0.02 to 0.035 mm, what two meshes of 0.01 mm chord can't tell from contact); clear; OPEN (with why).
-Exit status: 0 every pair answered, 1 something is still open, 2 the tool could not run.
-Needs manifold3d, numpy and trimesh: make/setup.sh puts them in make/.venv.
+Answers: overlap; touching (a film thinner than what two meshes can't tell from contact, 0.02 to 0.035 mm at chord 0.01); clear; OPEN (with why).
+Pairs of different components come first, then those inside one component: fix those in the part's own file.
+
+REASONS.csv has a line for every overlap that is right. sweep takes the same form, in a file of its own:
+  pair,max_mm3,reason,proof
+  "^M3x10 .* \\| .*nut",7,"thread in its nut, both drawn at full diameter",
+  "limit X min \\| limit",,"the carriage meets the end stop here","CHECKS/x-min.txt"
+`pair` is a regular expression on "A | B", either order. `max_mm3` is the most it may hold: measure one, add a tenth. `proof` is a file beside
+the csv; an OPEN pair needs one (measured in another program, say). A line that fits nothing is a fault: an old excuse hides a new collision.
+
+Exit status: 0 every pair answered and, with --reasons, every overlap has one; 1 something is left; 2 the tool could not run.
 """
-import argparse, concurrent.futures as cf, json, os, shutil, subprocess, sys, tempfile
+import argparse
+import collections
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VENV = Path(os.environ.get("CAD_CHECK_VENV", HERE.parent / ".venv")) / "bin/python"
-try:
-    import manifold3d, numpy as np, trimesh
-except ImportError:
-    if os.environ.get("OVERLAP_CHECK_REEXEC") or not VENV.exists():
-        sys.exit("needs manifold3d, numpy, trimesh: run make/setup.sh")
-    os.environ["OVERLAP_CHECK_REEXEC"] = "1"
-    os.execv(VENV, [str(VENV), __file__, *sys.argv[1:]])
+sys.path.insert(0, str(HERE))
+import meshlib as ml
+import numpy as np
 
 CLI = os.environ.get("SOLIDCRAFT_CLI") or str(HERE / "sc")
-LIMIT = int(os.getenv("CAD_CHECK_TIMEOUT", "1800"))
-WORKERS = int(os.environ.get("OVERLAP_CHECK_WORKERS", "1"))
+LIMIT = int(os.getenv("CAD_CHECK_TIMEOUT", "7200"))
 
 
-def run(folder, name, commands, design, limit):
-    """Runs in `folder`, so that every file the command names is there."""
+def run(folder, name, commands, design, allow=False):
+    """Runs in `folder`, where the files go that the commands write."""
     s, o = Path(folder, f"{name}.json"), Path(folder, f"{name}.out.json")
     s.write_text(json.dumps({"commands": commands}))
-    p = subprocess.run([CLI, "run", s.name, "--in", Path(design).name, "--results", "--quiet", "--allow-errors", "--json-out", o.name],
-                       cwd=folder, capture_output=True, text=True, timeout=limit)
+    p = subprocess.run([CLI, "run", s.name, "--in", str(design), "--results", "--quiet", *(["--allow-errors"] if allow else []), "--json-out", o.name],
+                       cwd=folder, capture_output=True, text=True, timeout=LIMIT)
     r = json.loads(o.read_text()) if o.exists() else None
     if isinstance(r, dict) and r.get("error"):
         raise RuntimeError(json.dumps(r["error"])[:600])
@@ -45,130 +54,172 @@ def run(folder, name, commands, design, limit):
     return [x.get("result", x) for x in r]
 
 
-def solid(path, volume, chord):
-    """The mesh as a solid, or the reason it can't be trusted."""
-    t = trimesh.load(path, process=True)
-    t.merge_vertices()
-    if not t.is_watertight:
-        return None, "its mesh is not closed"
-    m = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(t.vertices, np.float32), tri_verts=np.asarray(t.faces, np.uint32)))
-    if m.status() != manifold3d.Error.NoError:
-        return None, f"its mesh is refused ({m.status()})"
-    if volume is None:
-        return None, "SolidCraft gives no volume to compare with"
-    if abs(m.volume() - volume) > max(1e-3, t.area * chord):
-        return None, f"its mesh holds {m.volume():.3f} mm3, the body {volume:.3f}"
-    return m, None
+def bare(name):
+    return re.sub(r"( ?\(\d+\)|[:#]\d+)+$", "", name)
 
 
-def core(m, t):
-    """What is left of a lump after taking `t` off it along every axis, both ways: a film of contact vanishes, a real
-    collision keeps its middle, however wide the film around it is."""
-    for v in ([t, 0, 0], [0, t, 0], [0, 0, t]):
-        m = m ^ m.translate(v) ^ m.translate([-x for x in v])
-    return m.volume()
+def label(b):
+    """PLACE/BODY, or BODY where the component has the same name or the body stands at the top."""
+    p = [bare(x) for x in b.path.split("/")]
+    return p[-1] if len(p) < 3 or p[-2] == p[-1] else "/".join(p[-2:])
 
 
 def judge(a, b, chord):
     """Overlap in mm3 of the lumps that are more than contact between two meshes."""
-    lumps = (a ^ b).decompose()
-    real = [m for m in lumps if m.volume() > 1e-4 and core(m, chord * 3 ** 0.5) > 1e-9]
-    if real:
-        return {"answer": "overlap", "volume_mm3": round(sum(m.volume() for m in real), 4)}
-    rest = sum(m.volume() for m in lumps)
-    return {"answer": "touching" if rest > 1e-4 else "clear", "volume_mm3": round(rest, 4)}
+    x = a ^ b
+    if x.volume() <= 1e-4:
+        return "clear", 0.
+    lumps = x.decompose()
+    real = [m for m in lumps if m.volume() > 1e-4 and ml.film(m, chord * 3 ** .5) > 1e-9]
+    return ("overlap", sum(m.volume() for m in real)) if real else ("touching", x.volume())
 
 
-def by_mesh(folder, design, pairs, chord):
-    """Answers each pair from meshes; tries again four times finer where a mesh can't be trusted."""
-    answers, todo = {}, list(pairs)
-    volumes = {b["name"]: b.get("volume_mm3") for b in run(folder, "measure", [{"command": "inspect.measure", "params": {"bodies": sorted({n for p in pairs for n in p})}}], design, LIMIT)[0]["bodies"]}
-    for step, c in enumerate((chord, chord / 4)):
-        if not todo:
-            break
-        names = sorted({n for p in todo for n in p})
-        files = {n: f"b{step}-{i}.stl" for i, n in enumerate(names)}
-        why = {}
-
-        def export(k):
-            part = names[k::WORKERS]
-            cmds = [{"command": "file.export", "params": {"path": files[n], "bodies": [n], "chord": c, "curved_faces": "chord", "flat_faces": "compact"}} for n in part]
-            try:
-                if part:
-                    run(folder, f"stl{step}-{k}", cmds, design, LIMIT)
-            except (RuntimeError, subprocess.TimeoutExpired) as e:
-                for n in part:
-                    if not Path(folder, files[n]).exists():
-                        why[n] = f"no mesh: {str(e)[:200]}"
-        with cf.ThreadPoolExecutor(WORKERS) as ex:
-            list(ex.map(export, range(WORKERS)))
-        solids = {}
-        for n in names:
-            f = Path(folder, files[n])
-            if f.exists():
-                solids[n], reason = solid(f, volumes.get(n), c)
-                if reason:
-                    why[n] = reason
-        left = []
-        for a, b in todo:
-            if solids.get(a) is not None and solids.get(b) is not None:
-                answers[a, b] = judge(solids[a], solids[b], c) | {"method": "mesh", "chord_mm": c}
-            else:
-                answers[a, b] = {"answer": "OPEN", "method": "mesh", "why": "; ".join(f"{n}: {why.get(n, 'no mesh')}" for n in (a, b) if solids.get(n) is None)}
-                left.append((a, b))
-        todo = left
-    return answers
+def unlike(m, volumes, chord):
+    """Why this solid is not the exact body; None when it is one of those with its name."""
+    if not volumes:
+        return "SolidCraft gives no volume to compare with"
+    v = min(volumes, key=lambda v: abs(m.volume() - v))
+    if abs(m.volume() - v) > max(1e-3, m.surface_area() * chord):
+        return f"its mesh holds {m.volume():.3f} mm3, the body {v:.3f}"
 
 
-def main(argv=None):
+def from_solidcraft(design, row, chord):
+    """(folder, design file, bodies of the mesh, name -> exact volumes); kept, so that a run that was cut off goes on."""
+    d = Path(os.getenv("CAD_WORK_DIR", "work"), "overlap", hashlib.sha256(design.read_bytes() + f"{row} {chord}".encode()).hexdigest()[:16]).resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    if not (d / "done").exists():
+        first = []
+        if row:
+            first = [{"command": "config.activate", "params": {"row": row}}, {"command": "file.save", "params": {"path": "row.sc"}}]
+        r = run(d, "mesh", first + [{"command": "inspect.measure", "params": {}}, {"command": "file.export", "params": {"path": "design.glb", "format": "glb", "chord": chord}}], design.resolve())
+        (d / "bodies.json").write_text(json.dumps(r[len(first)]["bodies"]))
+        (d / "done").touch()
+    volumes = collections.defaultdict(list)
+    for b in json.loads((d / "bodies.json").read_text()):
+        if b.get("volume_mm3"):
+            volumes[bare(b["name"])].append(b["volume_mm3"])
+    return d, d / "row.sc" if row else design.resolve(), ml.read(d / "design.glb"), volumes
+
+
+def again(d, design, name, volumes, chord):
+    """The body once more, as its own file, finer and then coarser: a face that breaks at one size often works at another."""
+    for i, c in enumerate((chord / 4, chord * 4)):
+        f = Path(d, "again.stl")
+        f.unlink(missing_ok=True)
+        try:
+            run(d, "again", [{"command": "file.export", "params": {"path": f.name, "bodies": [name], "chord": c, "curved_faces": "chord", "flat_faces": "compact"}}], design)
+        except RuntimeError:
+            continue
+        if f.exists():
+            import trimesh
+            t = trimesh.load(f, process=True)
+            s, _ = ml.solid(np.asarray(t.vertices), np.asarray(t.faces))
+            if s is not None and not unlike(s, volumes, c):
+                return s
+
+
+def exact(d, design, names, budget):
+    """SolidCraft's own answer for everything near these bodies: ({pair: mm3}, {pairs it left}) or why there is none."""
+    try:
+        r = run(d, "exact", [{"command": "inspect.interference", "params": {"bodies": sorted(names), "against": "*", "budget_s": budget}}], design)[0]
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return None, str(e)[:200]
+    pair = lambda x: frozenset((x["a"], x["b"]))
+    left = {pair(x) for x in r["unchecked"]}
+    if r["pairs_not_checked"] > len(left):
+        return None, f"SolidCraft left {r['pairs_not_checked'] - len(left)} pairs without naming them"
+    return ({pair(x): x["volume_mm3"] for x in r["interferences"]}, left), None
+
+
+def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("design", type=Path)
     p.add_argument("--row")
-    p.add_argument("--bodies", nargs="+")
-    p.add_argument("--against", nargs="+")
+    p.add_argument("--reasons", type=Path)
+    p.add_argument("--bodies", nargs="+", help="only pairs with one of these")
     p.add_argument("--pairs", type=Path)
-    p.add_argument("--budget", type=float, default=120)
-    p.add_argument("--chord", type=float, default=0.01)
+    p.add_argument("--budget", type=float, default=600, help="seconds for SolidCraft's exact answer on the bodies no mesh can tell")
+    p.add_argument("--chord", type=float, default=.01)
     p.add_argument("--out", type=Path)
-    a = p.parse_args(argv)
-    base = Path(os.getenv("CAD_WORK_DIR", "work")) / "overlap"
-    base.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=base) as d:
-        design = Path(d, "design" + a.design.suffix)
-        shutil.copy(a.design, design)
-        if a.row:   # switching versions costs half a minute: once here, not in every run
-            run(d, "row", [{"command": "config.activate", "params": {"row": a.row}}, {"command": "file.save", "params": {"path": "row.sc"}}], design, LIMIT)
-            design = Path(d, "row.sc")
-        rows, open_pairs = [], []
-        if a.pairs:
-            open_pairs = [(x["a"], x["b"]) if isinstance(x, dict) else tuple(x) for x in json.loads(a.pairs.read_text())]
+    o = p.parse_args()
+    reasons = ml.Reasons(o.reasons)
+    web = o.design.suffix != ".sc"
+    if web:
+        d, design, bodies, volumes = None, None, ml.read(o.design), {}
+    else:
+        d, design, bodies, volumes = from_solidcraft(o.design, o.row, o.chord)
+    why = {}
+    for i, b in enumerate(bodies):
+        why[i] = b.why if b.solid is None else None if web else unlike(b.solid, volumes[bare(b.name)], o.chord)
+    rows = []
+    if not web:                                             # a body the export left out would never be missed
+        n, m = collections.Counter(bare(b.name) for b in bodies), {k: len(v) for k, v in volumes.items()}
+        rows += [dict(a=k, b="everything", answer="OPEN", method="mesh", why=f"SolidCraft has {m[k]} of it, the export {n[k]}") for k in m if m[k] > n[k]]
+    want = {frozenset(x) for x in json.loads(o.pairs.read_text())} if o.pairs else None
+    if want is not None or o.bodies:
+        lost = {x for q in want or [o.bodies] for x in q} - {n for b in bodies for n in (b.name, bare(b.name), label(b))}
+        if lost:
+            raise ValueError(f"no body is called {', '.join(sorted(lost))}")
+    names = [{b.name, bare(b.name), label(b)} for b in bodies]
+    pairs = [(i, j) for i, j in ml.close_pairs(np.array([b.box for b in bodies]), .01)
+             if (want is None or any(len(q) == 2 and any(x in names[i] and y in names[j] for x, y in (tuple(q), tuple(q)[::-1])) or len(q) == 1 and q <= names[i] & names[j] for q in want))
+             and (not o.bodies or names[i] & set(o.bodies) or names[j] & set(o.bodies))]
+    print(f"{len(bodies)} bodies, {len(pairs)} close pairs, {sum(v is not None for v in why.values())} bodies without a mesh to trust", flush=True)
+    hard = {i for q in pairs for i in q if why[i]}
+    answer = None
+    if hard and not web:
+        count = collections.Counter(b.name for b in bodies)
+        for i in sorted(hard):
+            s = again(d, design, bodies[i].name, volumes[bare(bodies[i].name)], o.chord) if count[bodies[i].name] == 1 else None
+            if s is not None:
+                bodies[i].solid, why[i] = s, None
+        hard = {i for i in hard if why[i]}
+        if hard:
+            answer, no = exact(d, design, {bodies[i].name for i in hard}, o.budget)
+            for i in hard:
+                why[i] += f"; {no}" if no else ""
+    for i, j in pairs:
+        a, b = bodies[i], bodies[j]
+        row = dict(a=label(a), b=label(b), inside=bare(a.path.split("/")[-2]) if a.path.count("/") > 1 and a.path.rpartition("/")[0] == b.path.rpartition("/")[0] else None)
+        key = frozenset((a.name, b.name))
+        if not (why[i] or why[j]):
+            kind, mm3 = judge(a.solid, b.solid, o.chord)
+            row |= dict(answer=kind, mm3=round(mm3, 4), method="mesh")
+        elif answer and key not in answer[1]:
+            row |= dict(answer="overlap" if key in answer[0] else "clear", mm3=round(answer[0].get(key, 0), 4), method="exact")
         else:
-            q = {"budget_s": a.budget}
-            if a.bodies:
-                q["bodies"] = a.bodies
-                q["against"] = a.against if a.against and a.against != ["*"] else "*"
-            r = run(d, "exact", [{"command": "inspect.interference", "params": q}], design, a.budget + LIMIT)[0]
-            rows = [{"a": x["a"], "b": x["b"], "answer": "overlap", "volume_mm3": round(x["volume_mm3"], 4), "method": "exact", "intent": x.get("intent")} for x in r["interferences"]]
-            open_pairs = [(x["a"], x["b"]) for x in r["unchecked"]]
-            if r["pairs_not_checked"] > len(open_pairs):
-                rows.append({"a": "?", "b": "?", "answer": "OPEN", "method": "exact", "why": f"{r['pairs_not_checked'] - len(open_pairs)} pairs not checked and not named"})
-            print(f"exact check: {r['pairs_candidate']} close pairs, {len(rows)} overlaps, {len(open_pairs)} left for the meshes", flush=True)
-        if open_pairs:
-            rows += [{"a": x, "b": y, **v} for (x, y), v in by_mesh(d, design, open_pairs, a.chord).items()]
-    rows.sort(key=lambda r: (r["answer"] != "OPEN", -r.get("volume_mm3", 0)))
+            row |= dict(answer="OPEN", method="mesh", why="; ".join(f"{bodies[k].name}: {why[k]}" for k in (i, j) if why[k]))
+        rows.append(row)
     count = {k: sum(r["answer"] == k for r in rows) for k in ("overlap", "touching", "clear", "OPEN")}
-    if a.out:
-        a.out.write_text(json.dumps({"design": str(a.design), "row": a.row, "count": count, "pairs": rows}, indent=1))
-    for r in rows:
-        if r["answer"] != "clear":
-            print(f"{r['answer']:9}{r.get('volume_mm3', ''):>11}  {r['a']} | {r['b']}  [{r['method']}] {r.get('why', '')}")
+    bad = count["OPEN"] if not o.reasons else 0
+    groups = collections.OrderedDict()                       # five motors, one line
+    for r in sorted((r for r in rows if r["answer"] != "clear"), key=lambda r: (r.get("inside") or "", r["answer"] != "OPEN", -r.get("mm3", 0))):
+        if o.reasons and r["answer"] != "touching":
+            r["reason"] = reasons.find(r["a"], r["b"], r.get("mm3"))
+            bad += not r["reason"]
+        groups.setdefault((r.get("inside"), r["answer"], r["a"], r["b"], r["method"], r.get("reason")), []).append(r)
+    part = None
+    for (inside, kind, a, b, method, reason), L in groups.items():
+        if inside != part:
+            part = inside
+            print(f"inside one component, {part}:")
+        print(f"{kind:9}{L[0].get('mm3', ''):>11}  {a} | {b}  [{method}]" + (f" {len(L)} times, the biggest" if len(L) > 1 else "") + (f" {L[0]['why']}" if L[0].get("why") else "")
+              + (f"  allowed: {reason}" if reason else "  NO REASON" if o.reasons and kind != "touching" else ""))
+    faults = reasons.faults + reasons.unused()
+    print("\n".join(faults), end="\n" if faults else "")
+    if o.out:
+        o.out.write_text(json.dumps({"design": o.design.name, "row": o.row, "count": count, "pairs": rows}, indent=1))
+    if o.reasons:
+        print(f"reasons: {bad} overlaps or open pairs without one, {len(faults)} faults in {o.reasons.name}")
+    elif count["overlap"]:
+        print("Each overlap is a fault until it is fixed or has its line in --reasons.")
     print("answers:", ", ".join(f"{v} {k}" for k, v in count.items()))
-    return 1 if count["OPEN"] else 0
+    return int(bool(bad or faults))
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, OSError, subprocess.TimeoutExpired, KeyError) as e:
+    except (RuntimeError, OSError, subprocess.TimeoutExpired, KeyError, ValueError) as e:
         print(f"overlap-check: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(2)

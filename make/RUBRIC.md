@@ -19,8 +19,8 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 ## 2. Parts (15)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
-| G | 3 | Shared library for all reusable parts. Bought parts use maker 3D by exact MPN, datasheet only if none exists | terms, search, BOM, marking and numbered pad match in parts.csv. Compare shapes to photos, including soft parts. List assumptions for review | generic substitutes or one-off feet, plugs or fans |
-| G | 3 | Maker board layouts through Dutchman Electronics with outer copper, conformal mask and library connectors | layout revision, import log, connector pin-to-pad overlay and close-ups. Run plain-parts on all parts with documented exceptions | guessed boards or plain connectors |
+| G | 3 | Shared library for all reusable parts. Bought parts use maker 3D by exact MPN, datasheet only if none exists. No number published or printed: say so, with every place you looked | terms, search, BOM, marking and numbered pad match in parts.csv. Compare shapes to photos, including soft parts. List assumptions for review | generic substitutes or one-off feet, plugs or fans |
+| G | 3 | Maker board layouts through Dutchman Electronics with outer copper, conformal mask and library connectors | layout revision, import log, connector pin-to-pad overlay and close-ups. Run plain-parts on all parts with documented exceptions. **No layout you may use** (none published, or no licence): the search in no3d, the board drawn from rectified photos with the error stated, library connectors. The gate then counts as not possible: the stage can pass, these 3 points are lost | guessed boards or plain connectors; "no licence" without the search |
 | G | 3 | Preserve all imported bodies and positions. For independent CAD verify every baseline dimension | cad-check import and compare, or measurements against cited drawings and comparison to saved baseline | visual estimates alone |
 | | 3 | Threads rendered on every part that has one in real life, never cut | `model.threads` lists them | snapshots (they do not draw rendered threads) |
 | G | 3 | Each screw size, head and drive individually proven and visible in public CAD | parts.csv linked from NOTES.md, guide step or photo, mesh check and close-up | a plain disc or inferred drive |
@@ -32,15 +32,15 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | G | 3 | Every part of the list is there, in its count | --glb with --evidence, plus physical count against source list | one body standing for several parts |
 | G | 4 | Each part is joined to what it is really fastened to; one grounded frame | joint list; 15 parts picked at random, checked against photos | everything grouped to the frame |
 | G | 4 | Every maker's part has the maker's shape: nothing cut, drilled, thinned or moved to clear an overlap or pass a wire | `maker-check run` exits 0; the checker approved each difference | "assumed clearance"; a contact that was cut away instead of listed |
-| G | 4 | No overlap but those listed with a reason | `overlap-check` over the whole machine, 0 OPEN | pairs not checked; excusing a pair by its name |
+| G | 4 | No overlap but those listed with a reason | `overlap-check DESIGN.sc --reasons WORK/reasons.csv` exits 0; the checker read the reasons | pairs not checked; a reason without a size |
 | | 4 | Each screw, nut, washer, insert, spring, tie is the right one, turned right and engaged | guide pages against the model | fasteners floating in holes of another size |
 
 ## 4. Motion (15)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 4 | Every axis reaches both ends and returns; nothing left behind or loose | `cad-check motion`, in every configuration | one configuration |
-| G | 4 | Limits are where parts meet, proven at each end: clear at it, overlap 1 mm past it | `overlap-check` on saved copies | limits copied from the published build volume |
-| G | 3 | No collision over the travel, axes at their ends too | `motion.interference` sweeps, nothing unchecked | a sweep answering with 0 samples |
+| G | 4 | Limits are where parts meet, proven at each end: clear at it, overlap 1 mm past it | `sweep`: every limit proven | limits copied from the published build volume |
+| G | 3 | No collision over the travel, axes at their ends too | `sweep` exits 0, after it found its planted block; its list of allowed contacts read by the checker | `cad-check motion` saying OK (it passes through parts); a sweep answering with 0 samples; a step over 1 mm |
 | | 4 | Ratios are true: pulley teeth, screw lead, both motors of a CoreXY; belts stay in their clamps; parts keep their shape while moving | positions at both ends; pictures; volume of a cut part the same in every pose | a belt joined to the motor while its ends ride the bed; a cut that stays behind when the part moves |
 
 ## 5. Wiring (10)
@@ -53,7 +53,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 ## 6. Looks (15)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
-| G | 6 | At least four of the maker's or owner's photo views matched angle for angle, side by side, every difference written down | pictures | pictures nobody looked at |
+| G | 6 | At least four of the maker's or owner's photo views matched angle for angle, side by side, every difference written down | `photo-match`: camera good, pictures | pictures nobody looked at; a view turned by hand until it looked similar |
 | | 4 | Every body has the colour and finish the photos show; nothing left default grey | pictures | guessed colours not called assumed |
 | | 3 | Engraved text and logos, with open letters keeping their middles; set screws visible where the photo has them | close-ups | |
 | | 2 | Close-ups: extruder, hot end and probe, Z drive, one joint cut open, board, belt clamps | pictures | |

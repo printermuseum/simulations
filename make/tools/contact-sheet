@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """contact-sheet gallery.csv OUT: numbered pages from local guide images, in manifest order."""
 import argparse
+import kit_python  # noqa: F401
 import csv
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps

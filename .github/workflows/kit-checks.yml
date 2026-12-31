@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: ['make/**', 'AGENTS.md', 'collection.json', '.github/workflows/kit-checks.yml']
+    paths: ['make/**', 'tools/**', 'view/**', 'tests/**', 'AGENTS.md', 'collection.json', '.github/workflows/kit-checks.yml']
 permissions:
   contents: read
 jobs:
@@ -24,4 +24,7 @@ jobs:
       - run: bash make/setup.sh
       - run: . make/env.sh && python3 make/check.py --cad-only --only programs
       - run: . make/env.sh && python3 make/test_checks.py
+      - run: . make/env.sh && python3 make/tools/test_mesh_checks.py
+      - run: . make/env.sh && python3 make/tools/test_look_check.py /tmp/look
+      - run: . make/env.sh && python3 tests/test_viewer_tools.py
       - run: bash make/test_made_with.sh

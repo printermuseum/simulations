@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""maker-mesh MODEL.glb STL_FOLDER [--same NAME=FILE.stl ...] [--not-fitted REGEX] [--tol 0.05] [--grow]
+
+Is every printed part still the maker's? For a maker who publishes STL: each file against the body of that name in an export of your model
+(chord 0.01 to 0.05), both ways, in seconds and without SolidCraft. The part may stand and turn anywhere; whether it is in the right place is
+for photo-match. The stamp still comes from maker-check; this answers the same question while you build.
+
+A body fits FILE.stl when it has the file's name (copy numbers, case, - and _ don't count); --same "Y belt holder=y-belt-holder.stl" says it
+where yours differs. A file with loose pieces may be one body or "NAME 1", "NAME 2", ... A file you don't use must fit --not-fitted; the photo
+that shows it goes in NOTES.md. --grow makes one part 0.2 mm thicker first: it must be found.
+Exit 0 all the same, 1 a part differs, is missing or can't be compared, 2 could not run."""
+import argparse
+import importlib.machinery
+import importlib.util
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import meshlib as ml
+import numpy as np
+import trimesh
+
+loader = importlib.machinery.SourceFileLoader("maker_check", str(Path(__file__).with_name("maker-check")))
+mc = importlib.util.module_from_spec(importlib.util.spec_from_loader("maker_check", loader))
+loader.exec_module(mc)
+
+
+def key(name):
+    return re.sub(r"[\W_]+", " ", re.sub(r"( ?\(\d+\)|[:#]\d+)+$", "", name)).strip().lower()
+
+
+def body(V, F):
+    return {"V": np.asarray(V, float), "F": np.asarray(F), "frame": np.eye(4)}
+
+
+def distance(A, B, T):
+    """The furthest any point of either surface is from the other, B laid by T: corners, and 3000 points spread over the faces."""
+    a, b = trimesh.Trimesh(A["V"], A["F"], process=False), trimesh.Trimesh(trimesh.transform_points(B["V"], T), B["F"], process=False)
+    far = 0.
+    for p, q in ((a, b), (b, a)):
+        V = p.vertices[np.linspace(0, len(p.vertices) - 1, min(len(p.vertices), 6000)).astype(int)]
+        far = max(far, trimesh.proximity.closest_point(q, np.vstack([V, trimesh.sample.sample_surface(p, 3000, seed=1)[0]]))[1].max())
+    return far
+
+
+def lay(A, B):
+    """The best way to put B on A, and the volume that is then not in both. maker-check stops at the first good fit; a part that is nearly the
+    same upside down needs all of them, and a last small turn to sit exactly."""
+    a, b = mc.solid(A), mc.solid(B)
+
+    def left(T):
+        c = b.transform(T[:3])
+        return a.volume() + c.volume() - 2 * (a ^ c).volume()
+    best = (np.inf, None)
+    for T in mc.turns(A, B):
+        best = min(best, (left(T), T), key=lambda x: x[0])
+        if best[0] < 1e-3 * a.volume():
+            break
+    m = trimesh.Trimesh(A["V"], A["F"], process=False)
+    P = np.vstack([B["V"][np.linspace(0, len(B["V"]) - 1, min(len(B["V"]), 1500)).astype(int)], trimesh.sample.sample_surface(trimesh.Trimesh(B["V"], B["F"], process=False), 1500, seed=2)[0]])
+    T = best[1]
+    for _ in range(12):
+        p = trimesh.transform_points(P, T)
+        q, d, _ = trimesh.proximity.closest_point(m, p)
+        if d.max() < .002:
+            break
+        near = d <= max(np.quantile(d, .8), 1e-6)             # what was changed must not pull the rest along
+        T = trimesh.registration.procrustes(p[near], q[near], reflection=False, scale=False)[0] @ T
+        best = min(best, (left(T), T), key=lambda x: x[0])
+    return best
+
+
+def ours(models, names):
+    """The bodies of these names, or one made of the loose pieces NAME 1, NAME 2, ..."""
+    L = [body(b.V, b.F) for k in sorted(names) for b in models.get(k, [])]
+    if L:
+        return L
+    L = [b for k in names for q, bs in models.items() if re.fullmatch(re.escape(k) + r" \d+", q) for b in bs]
+    at = np.cumsum([0] + [len(b.V) for b in L])
+    return [body(np.vstack([b.V for b in L]), np.vstack([b.F + i for b, i in zip(L, at)]))] if L else []
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("model", type=Path)
+    p.add_argument("stl", type=Path)
+    p.add_argument("--same", action="append", default=[], metavar="NAME=FILE")
+    p.add_argument("--not-fitted", default="(?!)", metavar="REGEX")
+    p.add_argument("--tol", type=float, default=.05, help="mm: the chord of the export and a hair more")
+    p.add_argument("--grow", action="store_true")
+    o = p.parse_args()
+    files = sorted(f for f in o.stl.rglob("*") if f.suffix.lower() == ".stl")
+    if not files:
+        raise ValueError(f"no STL file in {o.stl}")
+    other = {}
+    for s in o.same:
+        name, _, file = s.rpartition("=")
+        hit = [f for f in files if file in (f.name, str(f.relative_to(o.stl)))]
+        if not name or len(hit) != 1:
+            raise ValueError(f"--same {s}: {len(hit)} files of that name")
+        other.setdefault(hit[0], set()).add(key(name))
+    models = {}
+    for b in ml.read(o.model, solids=False):
+        models.setdefault(key(b.name), []).append(b)
+    bad = n = 0
+    worst, grow = 0., o.grow
+    for f in files:
+        name = str(f.relative_to(o.stl))
+        mine = ours(models, other.get(f) or {key(f.stem)})
+        if not mine:
+            left = not re.search(o.not_fitted, name)
+            bad += left
+            print(f"{'MISSING ' if left else 'not used'} {name}" + (": no body of that name" if left else ""))
+            continue
+        t = trimesh.load(f, process=True)
+        maker = body(t.vertices, t.faces)
+        for m in mine:
+            n += 1
+            if grow:
+                t = trimesh.Trimesh(m["V"], m["F"])          # joins doubled corners, so that the faces stay together
+                m, grow = body(t.vertices + t.vertex_normals * .2, t.faces), False
+                print(f"grown by 0.2 mm: {name}")
+            who = "the maker's" if mc.solid(maker) is None else "our" if mc.solid(m) is None else None
+            if who:
+                bad += 1
+                print(f"OPEN     {name}: {who} mesh is not closed")
+                continue
+            dv, T = lay(m, maker)
+            far = distance(m, maker, T)
+            worst, wrong = max(worst, far), far > o.tol
+            bad += wrong
+            print(f"{'DIFFERS ' if wrong else 'same    '} {name}: at most {far:.3f} mm apart, {dv:.2f} mm3 not in both ({dv / mc.solid(maker).volume() * 100:.2f} %)")
+    print(f"maker-mesh: {n} parts of {len(files)} files, {bad} differ, are missing or can't be compared; largest distance {worst:.3f} mm")
+    return int(bool(bad))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError) as e:
+        print(f"maker-mesh: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)

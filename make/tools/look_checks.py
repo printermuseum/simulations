@@ -131,7 +131,13 @@ def board_faces(board, solids, report):
             open_cells &= ~np.all((grid[:,uv] >= part.low[uv]) & (grid[:,uv] <= part.high[uv]), axis=1)
         else:
             if open_cells.mean() > .25:
-                report('board', board, center, f'{side} face looks bare', side)
+                # A housing round the board whose outside is close behind this face: nobody can look at it.
+                covered = side == 'back' and any(
+                    np.all(p.low[uv] <= board.low[uv]) and np.all(p.high[uv] >= board.high[uv]) and
+                    p.low[axis] < center[axis] < p.high[axis] and
+                    0 < ((p.high if sign > 0 else p.low)[axis]-center[axis])*sign <= 25
+                    for p in solids if p is not board and p.visible)
+                report('board', board, center, f'{side} face looks bare', side, **({'covered': True} if covered else {}))
     return True
 
 
@@ -145,7 +151,9 @@ def inspect(model, allowances=None):
         if side:
             item['side'] = side
         reason = allowances.get(part.name)
-        if reason and kind in ('free', 'outside', 'bend', 'strand'):
+        if kind == 'board' and extra.get('covered'):
+            reason = allowances.get(part.name + ' back')
+        if reason and (kind in ('free', 'outside', 'bend', 'strand') or extra.get('covered')):
             allowed.append(dict(item, reason=reason))
         else:
             findings.append((item, part))

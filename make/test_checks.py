@@ -20,6 +20,7 @@ import numpy as np
 import check
 
 MAKE = Path(__file__).resolve().parent
+sys.path.insert(0, str(MAKE/"tools"))
 
 
 def fixture(path, profiles):
@@ -127,11 +128,16 @@ class Controls(unittest.TestCase):
             work_dir=self.root, only=None, timeout=600, version_timeout=60), create=True))
 
     def test_programs(self):
-        with patch("builtins.__import__", side_effect=ImportError("missing")):
+        with patch("builtins.__import__", side_effect=ImportError("missing")), \
+                patch.object(check, "run", return_value=CompletedProcess([], 0, "dutchman-electronics 0.6.1", "")):
             check.programs(True)
         modules = {f"Python module {name}" for name in
                    ("numpy", "trimesh", "manifold3d", "networkx", "scipy", "rtree", "shapely", "PIL", "yaml")}
         self.assertEqual(set(check.BAD), modules)
+        check.BAD.clear()
+        with patch.object(check, "run", side_effect=FileNotFoundError("no such program")):
+            check.programs(True)
+        self.assertEqual(check.BAD, ["dutchman-electronics"])
 
     def test_versions_and_products(self):
         for version, rc in (("v17.9", 0), ("v18.0", 1), ("invalid", 0), ("v18.0", 0)):
@@ -176,7 +182,7 @@ class Controls(unittest.TestCase):
                 writer = csv.DictWriter(f, fieldnames=header)
                 writer.writeheader()
                 writer.writerows(items)
-            return list(audit(path, meshes))
+            return list(audit(path, meshes and [n if isinstance(n, dict) else dict(name=n, mesh=0) for n in meshes]))
 
         self.assertEqual(faults(rows, names), [])
         self.assertTrue(faults(rows, names+["extra screw"]))
@@ -189,6 +195,21 @@ class Controls(unittest.TestCase):
         self.assertTrue(faults([dict(rows[0], installed=2)], None))
         self.assertTrue(faults(rows[:-1], None))
         self.assertTrue(faults(rows[:-1]+[dict(rows[-1], library="key")], None))
+        # a part whose maker names no number, a rod bought by length, a board without a free layout
+        plain = dict(base, photo="photo 3.2#1", assumed="body length", match="step 3.2 and photo 3.2#4 of the label side: none printed")
+        extra = [dict(plain, kind="bought", name="X motor", mpn="not published", method="photo", library="motor"),
+                 dict(plain, kind="stock", name="X rod", size="8 x 370", library="rod"),
+                 dict(plain, kind="board", name="main pcb", method="photo", connectors="J1", library="main", no3d="search log 4: the layout has no licence")]
+        self.assertEqual(faults(rows+extra, None), [])
+        for i, wrong in ((0, dict(mpn="unknown")), (0, dict(match="none found")), (0, dict(photo="")), (0, dict(assumed="")), (0, dict(mpn="A7")),
+                         (1, dict(size="")), (1, dict(photo="")), (2, dict(no3d="")), (2, dict(no3d="too much work")), (2, dict(photo="")), (2, dict(assumed=""))):
+            self.assertTrue(faults(rows+[dict(extra[i], **wrong)], None), wrong)
+        # the screws inside a bought motor belong to the motor; a loose one beside it does not
+        inside = [dict(name="X motor:1", children=[1, 2]), dict(name="Rear screw", mesh=0), dict(name="Body", mesh=0)]
+        self.assertEqual(faults(extra[:1], inside), [])
+        self.assertTrue(faults(extra[:1], inside+[dict(name="Rear screw", mesh=0)]))
+        self.assertEqual(faults(extra[:1], ["X motor/Rear screw", "X motor/Body"]), [])
+        self.assertTrue(faults(extra[:1], ["X motor/Rear screw", "X motor/Body"]*2))
 
     def test_model(self):
         machine = dict(axes={"x": {"limits": [0, 1]}}, switches=[dict(axis="x", lever="a", button="a")], credit="source")
@@ -239,6 +260,8 @@ class Controls(unittest.TestCase):
                  positions="2", colour="black", wires="red|blue", mate="J4", proof="photo 2.1#3")
         b = dict(a, end="B", termination="bare tinned", part="", mate="motor", proof="step 2.3")
         self.assertEqual(list(wire_faults(parts, [a, b])), [])
+        self.assertEqual(list(wire_faults(parts, [a, dict(b, mate="motor/terminal 1")])), [])
+        self.assertTrue(list(wire_faults(parts, [a, dict(b, mate="fan/terminal 1")])))
         for rows in ([], [a], [a, a], [a, b, b], [a, dict(b, wire="other")],
                      [dict(a, part="J4"), b], [dict(a, part=""), b], [dict(a, wires="red"), b],
                      [dict(a, proof="inferred from header"), b], [a, dict(b, mate="missing")],

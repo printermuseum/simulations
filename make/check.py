@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -51,6 +52,11 @@ def programs(cad_only):
             say(True, f"Python module {mod}")
         except Exception as e:
             say(False, f"Python module {mod}", str(e))
+    version(["dutchman-electronics", "--version"], r"(\d+)\.(\d+)", (0, 6))
+    for name, what in (("gh", "posts the claim, with the owner's yes"), ("openscad", "only for a maker's .scad source; STL goes without it")):
+        print(f"{'ok      ' if shutil.which(name) else 'optional'} {name}: {what}")
+    slicer = os.getenv("SLICER") or shutil.which("prusa-slicer") or shutil.which("PrusaSlicer")
+    print(f"{'ok      ' if slicer else 'optional'} prusa-slicer: slices the print of step 7; a finished G-code file for this printer also does")
     if cad_only:
         return
     version(["git", "--version"])
@@ -159,11 +165,7 @@ def read_glb(path):
 
 def evidence(path, glb=None, ends=None):
     from evidence import audit
-    names = None
-    if glb:
-        names = [re.sub(r"( \(\d+\))+$", "", node.get("name", ""))
-                 for node in read_glb(glb)["nodes"] if "mesh" in node]
-    faults = list(audit(path, names, ends))
+    faults = list(audit(path, read_glb(glb)["nodes"] if glb else None, ends))
     say(not faults, "parts evidence", "\n".join(faults))
 
 
@@ -219,6 +221,9 @@ if __name__ == "__main__":
             if options.model and not options.wire_ends:
                 options.wire_ends = options.evidence.with_name("wire-ends.csv")
             evidence(options.evidence, options.glb, options.wire_ends)
+            if options.model and options.wire_ends:
+                p = run([sys.executable, MAKE.parent / "tools/wire_ends.py", options.model, "--table", options.wire_ends])
+                say(p.returncode == 0, "each wire ends on the part or terminal of wire-ends.csv", tail(p))
         if options.glb:
             p = run([sys.executable, TOOLS / "plain-parts", options.glb, "--allow", options.allow])
             print(p.stdout, end="")

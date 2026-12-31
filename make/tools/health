@@ -3,13 +3,13 @@
 
 For each file and each configuration row: failed features by kind, features rolled back, broken cable routes, broken or
 out of date linked parts, open solids. Exit 0 = nothing found. 1 = a fault, and an answer this program does not know the
-shape of is a fault too. 2 = bad call. CLI: $SOLIDCRAFT_CLI, else solidcraft-cli on PATH.
+shape of is a fault too. 2 = bad call. CLI: $SOLIDCRAFT_CLI, else make/tools/sc.
 A row is saved as a temporary health-*.sc beside the model (linked parts are found from there) and removed again;
 the model itself is not written.
 """
 import argparse, collections, concurrent.futures, json, os, pathlib, re, shutil, subprocess, sys, tempfile, zipfile
 
-CLI = os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli")
+CLI = os.environ.get("SOLIDCRAFT_CLI") or str(pathlib.Path(__file__).resolve().parent / "sc")
 
 
 class Unknown(Exception):
@@ -169,8 +169,6 @@ def main():
     ap.add_argument("--jobs", type=int, default=2, choices=range(1, 5), help="SolidCraft processes at once")
     ap.add_argument("--timeout", type=int, default=int(os.getenv("CAD_CHECK_TIMEOUT", "1800")))
     a = ap.parse_args()
-    if not CLI:
-        ap.error("no solidcraft-cli: set SOLIDCRAFT_CLI")
     files = []
     for p in map(pathlib.Path, a.paths):
         if p.is_dir():                                      # models in the folder, not its inputs, library copies or work files

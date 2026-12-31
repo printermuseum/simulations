@@ -27,6 +27,7 @@ PART_FOLDER holds ORIGIN.json:
 and changes.csv (one row may cover many added parts: id "new:REGEX", the whole name): id, part, what, evidence_kind, evidence_file, where_to_look, note
   evidence_kind: maker-file, maker-photo, maker-text, owner-photo, datasheet; for added bodies also wire, fastener,
   bought (a belt, fan, motor, board, connector: never a holder, clip or bracket).
+  evidence_file: a path from PART_FOLDER, or from the nearest folder above it that has an inputs/ folder.
   There is no kind for "we needed it", "assumed clearance" or "estimate": such a change has to come out again.
 
 Exit: 0 nothing open. 1 open findings. 2 bad call or bad ORIGIN.json. 3 something could not be compared.
@@ -36,6 +37,8 @@ import argparse, csv, hashlib, itertools, json, math, os, re, struct, subprocess
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_python
 import numpy as np
 import manifold3d as m3
 
@@ -310,10 +313,14 @@ def bought_id(part): return "bought:" + re.sub(r"( ?\(\d+\))+$", "", re.sub(r"^\
 def bought_mark(F, g): return hashlib.sha256(json.dumps(sorted([f["volume"], f["size"]] for f in F if f["kind"] == "bought-replaced" and bought_id(f["part"]) == g)).encode()).hexdigest()[:16]
 
 
+def evidence_root(folder):
+    """Where evidence_file is looked up from: the nearest folder above with an inputs/ folder, else PART_FOLDER itself."""
+    f = Path(folder).resolve(); return next((p for p in (f, *f.parents) if (p / "inputs").is_dir()), f)
+
+
 def judge(folder, O, F):
     """Each finding: approved, evidence but not approved, or without evidence."""
-    R = rows(folder); _, A = approvals(O); state = {}; root = Path(folder).resolve()
-    while root != root.parent and not (root / "inputs").is_dir(): root = root.parent
+    R = rows(folder); _, A = approvals(O); state = {}; root = evidence_root(folder)
     for f in F:
         r = R.get(f["id"]) or next((v for k, v in R.items() if f["kind"] == "new" and k.startswith("new:") and re.fullmatch(k[4:], f["part"])), None); why = None
         if f["kind"] == "bought-replaced":      # the name filter alone lets nothing through: each name is looked at once
@@ -357,7 +364,7 @@ def report(folder, O, D):
 
 def cmd_export(a):
     nop = Path(a.out).with_suffix(".nop.json"); nop.write_text("[]")
-    try: r = subprocess.run([os.environ.get("SOLIDCRAFT_CLI", "solidcraft-cli"), "run", str(nop), "--in", a.file, "--quiet", "--chord", str(CHORD), "--out", a.out])
+    try: r = subprocess.run([os.environ.get("SOLIDCRAFT_CLI") or str(Path(__file__).resolve().parent / "sc"), "run", str(nop), "--in", a.file, "--quiet", "--chord", str(CHORD), "--out", a.out])
     finally: nop.unlink()
     return r.returncode
 
@@ -406,8 +413,7 @@ def mesh(s): m = s.to_mesh64(); return np.asarray(m.vert_properties)[:, :3], np.
 def cmd_sheet(a):
     from PIL import Image, ImageDraw, ImageFont
     O = origin(a.folder); f = Path(a.folder); D = load(a.folder); G = [read_glb(f / (O[k]["file"] if re.search(r"\.glb(\.gz)?$", O[k]["file"]) else O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb"))) for k in ("base", "model")]
-    F, _, _, store = compare(G[0], G[1], O.get("bought")); S = judge(a.folder, O, F); R = rows(a.folder); root = f.resolve()
-    while root != root.parent and not (root / "inputs").is_dir(): root = root.parent
+    F, _, _, store = compare(G[0], G[1], O.get("bought")); S = judge(a.folder, O, F); R = rows(a.folder); root = evidence_root(a.folder)
     font = ImageFont.load_default(17); out = f / "maker-check" / "sheets"; out.mkdir(parents=True, exist_ok=True); n = 0
     for x in F:
         if a.id and x["id"] not in a.id or x["kind"] in ("missing", "bought-replaced"): continue

@@ -7,13 +7,14 @@
 //   &clear=1       starts with a clear view of the nozzle
 //   &embed=1       inside another page: panels start closed      &t=SECONDS &speed=N   where and how fast to start
 import {display,buzzer,knob,count} from "./screens.js";
+import {line as cableLine} from "./cable.js";
 import * as THREE from "three"; import {OrbitControls} from "orbit"; import {RoomEnvironment} from "room";
 const $=s=>document.querySelector(s), q=new URLSearchParams(location.search), clamp=(v,a,b)=>Math.min(b,Math.max(a,v)), el=(h)=>{const t=document.createElement("template"); t.innerHTML=h.trim(); return t.content.firstChild}, esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const LIVE=window.SIM_LIVE||null, word=s=>/^[\w.-]+$/.test(s||"")&&!s.includes("..")?s:null, PAGE=window.SIM_PAGE||{}, path=s=>/^[\w.-]+(\/[\w.-]+)*$/.test(s||"")&&!s.includes("..")?s:null, AT=path(q.get("at")||PAGE.at), simName=word(AT?q.get("print")||PAGE.print:q.get("sim")||!q.get("model")&&PAGE.sim), simDir=AT?`../${AT}/prints/${simName}/`:`../sims/${simName}/`, embed=q.get("embed")==="1", app=$("#app"); document.body.classList.toggle("embed",embed);
 const fail=m=>{$("#load").hidden=false; $("#what").textContent=m; $("#load div").hidden=true; throw new Error(m)};
 let got=0; async function packed(u,kind){const r=await fetch(u); if(!r.ok) fail(`Could not load ${u.split("/").slice(-2).join("/")} (${r.status}).`); const b=await new Response(r.body.pipeThrough(new DecompressionStream("gzip")))[kind](); $("#load i").style.width=(got+=33)+"%"; return b}
 const meta=LIVE||(simName?await fetch(simDir+"sim.json").then(r=>r.ok?r.json():fail("There is no simulation with this name.")):{model:AT||word(q.get("model")||PAGE.model)}); if(AT) meta.model=AT; if(!meta.model) fail("This address names no simulation. Go back to the list and pick one.");
-const base=AT?`../${AT}/`:`../models/${meta.model}/`, motion=await fetch(base+"motion.json").then(r=>r.ok?r.json():fail("There is no model with this name.")), mm=motion.machine, AX=mm.axes, MODEL=!simName&&!LIVE, XYZ=["x","y","z"].filter(a=>AX[a]), HEAD=mm.head||["x","z"], BED=XYZ.filter(a=>!HEAD.includes(a));      // the axes that move the nozzle; the others move the bed
+const base=AT?`../${AT}/`:`../models/${meta.model}/`, motion=await fetch(base+"motion.json").then(r=>r.ok?r.json():fail("There is no model with this name.")), mm=motion.machine, AX=mm.axes, MODEL=!simName&&!LIVE, XYZ=["x","y","z"].filter(a=>AX[a]), HEAD=(mm.head||["x","z"]).filter(a=>AX[a]), BED=XYZ.filter(a=>!HEAD.includes(a));      // the axes that move the nozzle; the others move the bed
 const [glb,run,gtext]=await Promise.all([packed(base+"model.glb.gz","arrayBuffer").then(b=>new Uint8Array(b)),simName?packed(simDir+"run.json.gz","json"):null,simName?packed(simDir+"print.gcode.gz","text"):null]);
 document.body.classList.toggle("model",MODEL); document.body.classList.toggle("live",!!LIVE);
 const title=meta.title||mm.title; document.title=title; $("#title").textContent=$("#badge h1").textContent=title;
@@ -36,7 +37,8 @@ for (const board of mm.boards || []) {
 }
 const looked=new Set(Object.values(mm.views||{}).map(v=>v.part)), boxes={};
 if(!mm.switches) for(const p of motion.parts){if(p.spin?.by==="lever") p.spin.by="lever0"; if(p.button) p.button=0}      // a file from before both switches moved
-for(const p of motion.parts){const own=p.name===mm.knob?.part||p.spin||p.button!==undefined||(mm.belts||[]).some(b=>b.name===p.name), vis=sets.filter(([k,r])=>p.show&&k!=="~clear"?p.show.includes(k):r?.test(p.name)).map(([k])=>k).join(), key=own?"p"+p.n:p.slide.join("+")+"|"+vis; let g=groups.get(key); if(!g) groups.set(key,g={...p,names:[],vis,by:new Map()}); g.names.push(p.name);
+const threadOf=n=>(mm.threads||[]).find(t=>new RegExp(t.names,"i").test(n)), threaded=[];
+for(const p of motion.parts){const own=p.name===mm.knob?.part||p.spin||p.button!==undefined||(mm.belts||[]).some(b=>b.name===p.name)||threadOf(p.name), vis=sets.filter(([k,r])=>p.show&&k!=="~clear"?p.show.includes(k):r?.test(p.name)).map(([k])=>k).join(), key=own?"p"+p.n:p.slide.join("+")+"|"+vis; let g=groups.get(key); if(!g) groups.set(key,g={...p,names:[],vis,by:new Map()}); g.names.push(p.name);
   const art = artByPart.get(p.name);
   if (art) (g.art ||= []).push(art.group);
   const seen=looked.has(p.name)?(boxes[p.name]??=new THREE.Box3()):null, home=new THREE.Matrix4().fromArray(p.m), nm=new THREE.Matrix3().getNormalMatrix(home), V=new THREE.Vector3();
@@ -45,6 +47,7 @@ for(const p of motion.parts){const own=p.name===mm.knob?.part||p.spin||p.button!
 const moving=[], everything=[];
 for(const g of groups.values()){const o=new THREE.Group(); o.matrixAutoUpdate=false; for(const [m,L] of g.by){let np=0,ni=0; for(const [P,,I] of L){np+=P.length; ni+=I.length} const P=new Float32Array(np), N=new Float32Array(np), I=new Uint32Array(ni); let a=0,b=0; for(const [p,n,i] of L){P.set(p,a); N.set(n,a); for(let k=0;k<i.length;k++) I[b+k]=i[k]+a/3; a+=p.length; b+=i.length}
     const e=new THREE.BufferGeometry(); e.setAttribute("position",new THREE.BufferAttribute(P,3)); e.setAttribute("normal",new THREE.BufferAttribute(N,3)); e.setIndex(new THREE.BufferAttribute(I,1)); o.add(new THREE.Mesh(e,mats[m]))}
+  const th=threadOf(g.name); if(th){const b=new THREE.Box3(), M=new THREE.Matrix4().fromArray(g.m); for(const q of G.meshes[G.nodes[g.n].mesh].primitives){const c=G.accessors[q.attributes.POSITION]; b.union(new THREE.Box3(new THREE.Vector3(...c.min),new THREE.Vector3(...c.max)))} threaded.push({o,th,b,M})}
   for (const layer of g.art || []) o.add(layer);
   S.add(o); everything.push({o,vis:g.vis.split(",").filter(Boolean),names:g.names}); if(g.slide.length||g.spin||g.button!==undefined) moving.push({o,name:g.name,names:g.names,slide:g.slide,button:g.button,by:g.spin?.by,rate:g.spin?.rate,also:Object.entries(g.spin?.also||{}),u:g.spin&&new THREE.Vector3(...g.spin.axis),c:g.spin&&new THREE.Vector3(...g.spin.at)})}
 prim.clear();
@@ -54,6 +57,12 @@ const belts=(mm.belts||[]).map(b=>{const g=everything.find(e=>e.names[0]===b.nam
     float run=vAt.${c}+((vAt.${q}>${b.back[0].toFixed(1)}&&vAt.${q}<${b.back[1].toFixed(1)})?shift:-shift), blur=fwidth(vAt.${c})*1.2, tooth=smoothstep(-.25-blur,.25+blur,sin(run*3.14159265)); float back=step(.5,vN0.${q}*sign(vAt.${q}-(${b.middle.toFixed(1)})));
     diffuseColor.rgb*=mix(1.,mix(.55,3.2,tooth),(1.-back)*clamp(1.6-blur,0.,1.));`)}}
   return {b,L,u,was:0}}).filter(Boolean);
+// threads: the CAD draws them on a smooth shaft and they do not reach the file. Here again, as light and shade that turns with the part
+for(const {o,th,b,M} of threaded){const d=b.getSize(new THREE.Vector3()).toArray(), k=d.indexOf(Math.max(...d)), v=x=>`vec3(${x.toArray().map(q=>q.toFixed(5)).join()})`, c=b.getCenter(new THREE.Vector3()).applyMatrix4(M), ax=new THREE.Vector3().setComponent(k,1).transformDirection(M), e=new THREE.Vector3().setComponent((k+1)%3,1).transformDirection(M), f=ax.clone().cross(e), r=th.radius||Math.min(d[(k+1)%3],d[(k+2)%3])/2;
+  for(const m of o.children){m.material=m.material.clone(); m.material.onBeforeCompile=s=>{s.vertexShader="varying vec3 vAt,vN0,vAx;\n"+s.vertexShader.replace("#include <begin_vertex>",`#include <begin_vertex>\nvAt=position-${v(c)}; vN0=normal; vAx=normalMatrix*${v(ax)};`);
+    s.fragmentShader="varying vec3 vAt,vN0,vAx;\n"+s.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+    vec3 ta=${v(ax)}; float along=dot(vAt,ta), round_=atan(dot(vAt,${v(f)}),dot(vAt,${v(e)}))/6.2831853, turn=6.2831853*(along/${th.pitch.toFixed(4)}-round_*${((th.lead||th.pitch)/th.pitch).toFixed(4)}), seen=clamp(1.5-3.*fwidth(along)/${th.pitch.toFixed(4)},0.,1.)*step(abs(dot(normalize(vN0),ta)),.3)*step(length(vAt-along*ta),${(r+.05).toFixed(3)});
+    diffuseColor.rgb*=1.-seen*.45*(.5-.5*cos(turn));`).replace("#include <normal_fragment_maps>","#include <normal_fragment_maps>\n    normal=normalize(normal+normalize(vAx)*sin(turn)*.8*seen);")}; m.material.customProgramCacheKey=()=>"thread"+o.uuid}}
 // lamps on parts, down to a 1 mm LED on a board. All lamps of a part are three draws: the lens, the light on the surface round it, the halo
 const lampSets=[], lampAll=(mm.lamps||[]).map(l=>({l,v:-1,set:null,i:0}));
 {const by=new Map(), pxl={value:.001}; for(const q of lampAll){const g=everything.find(e=>e.names.includes(q.l.part)); if(!g) continue; const k=(q.l.size?"box":"ball"); let m=by.get(g); if(!m) by.set(g,m={}); (m[k]??=[]).push(q)}
@@ -82,8 +91,8 @@ const off=new THREE.Vector3(), M1=new THREE.Matrix4(), fanAngle={}, SW=mm.switch
 const cables=(motion.cables||[]).map(c=>{const n=c.lines[0].length, K=12, g=new THREE.BufferGeometry(), I=[]; for(let i=0;i<n-1;i++) for(let k=0;k<K;k++){const a=i*K+k, b=i*K+(k+1)%K; I.push(a,b,b+K,a,b+K,a+K)}
   for(const s of ["position","normal"]) g.setAttribute(s,new THREE.BufferAttribute(new Float32Array(n*K*3),3)); g.setIndex(I); const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c.colour,roughness:.75,side:THREE.DoubleSide})), o=new THREE.Group(); mesh.frustumCulled=false; o.matrixAutoUpdate=false; o.add(mesh); S.add(o);
   everything.push({o,vis:sets.filter(([,r])=>r?.test(c.name)).map(([k])=>k),names:[c.name]}); return {c,o,g,n,K,was:null}});
-function bend(j){for(const L of cables){const {c,o,g,n,K}=L, v=clamp(j[c.by],c.at[0],c.at.at(-1)); off.set(0,0,0); for(const a of c.slide) off.addScaledVector(dir[a],j[a]); o.matrix.makeTranslation(off.x,off.y,off.z); o.matrixWorldNeedsUpdate=true;
-  if(L.was!==null&&Math.abs(L.was-v)<.02) continue; L.was=v; let i=1; while(i<c.at.length-1&&c.at[i]<v) i++; const s=(v-c.at[i-1])/(c.at[i]-c.at[i-1]), A=c.lines[i-1], B=c.lines[i], P=A.map((p,k)=>new THREE.Vector3(...p).lerp(new THREE.Vector3(...B[k]),s)), X=g.attributes.position.array, N=g.attributes.normal.array;
+function bend(j){for(const L of cables){const {c,o,g,n,K}=L; off.set(0,0,0); for(const a of c.slide) off.addScaledVector(dir[a],j[a]); o.matrix.makeTranslation(off.x,off.y,off.z); o.matrixWorldNeedsUpdate=true;
+  if(L.was&&Math.abs(L.was[0]-j[c.by])<.02&&(!c.by2||Math.abs(L.was[1]-j[c.by2])<.02)) continue; L.was=[j[c.by],j[c.by2]]; const P=cableLine(c,j).map(p=>new THREE.Vector3(...p)), X=g.attributes.position.array, N=g.attributes.normal.array;
   const t=new THREE.Vector3(), u=new THREE.Vector3(), w=new THREE.Vector3(); t.subVectors(P[1],P[0]).normalize(); u.set(Math.abs(t.x)<.8?1:0,Math.abs(t.x)<.8?0:1,0);
   for(let k=0,m=0;k<n;k++){t.subVectors(P[Math.min(n-1,k+1)],P[Math.max(0,k-1)]).normalize(); u.addScaledVector(t,-u.dot(t)).normalize(); w.crossVectors(t,u); for(let q=0;q<K;q++,m+=3){const a=q/K*2*Math.PI, x=Math.cos(a), y=Math.sin(a); for(const [d,e] of [[0,"x"],[1,"y"],[2,"z"]]){N[m+d]=u[e]*x+w[e]*y; X[m+d]=P[k][e]+c.radius*N[m+d]}}}
   g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true}}
