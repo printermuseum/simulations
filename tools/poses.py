@@ -28,15 +28,27 @@ def furthest(A,B):
     return max((float(np.abs((A[k]-B[k])@np.array([[0,10,0,0],[0,0,10,0],[0,0,0,10],[1,1,1,1]]))[:3].max()) for k in A),default=0)
 def main():
     if len(sys.argv)<4 or "-h" in sys.argv or "--help" in sys.argv: sys.exit(__doc__)
-    f,out=sys.argv[1:3]; out=Path(out).resolve(); out.mkdir(parents=True,exist_ok=True); C=lambda c,**p:dict(command=c,params=p); chord=float(os.environ.get("CHORD",.08)); stamp=hashlib.sha256(Path(f).read_bytes()).hexdigest()
+    args=sys.argv[1:]
+    machine=None
+    if "--machine" in args:
+        i=args.index("--machine"); machine=Path(args[i+1]); del args[i:i+2]
+    f,out=args[:2]
+    machine=machine or next((p for p in (Path(f).with_name("machine.json"),Path(out)/"machine.json") if p.exists()),None)
+    if machine:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools"))
+        from motion_schema import reject_unsupported
+        reject_unsupported(json.loads(machine.read_text()),"poses.py")
+    out=Path(out).resolve(); out.mkdir(parents=True,exist_ok=True); C=lambda c,**p:dict(command=c,params=p); chord=float(os.environ.get("CHORD",.08)); stamp=hashlib.sha256(Path(f).read_bytes()).hexdigest()
     def run(name,what,cmds,files):
         mark=out/f"{name}.done"; what=json.dumps([stamp,what])
-        if mark.exists() and mark.read_text()==what and all(p.exists() for p in files): print(name,"kept from before",flush=True); return
+        cached=json.loads(mark.read_text()) if mark.exists() else None
+        hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files if p.exists()}
+        if isinstance(cached,dict) and cached.get("request")==what and cached.get("files")==hashes and len(hashes)==len(files): print(name,"kept from before",flush=True); return
         mark.unlink(missing_ok=True); (out/"run.json").write_text(json.dumps({"commands":cmds})); r=subprocess.run([CLI,"run",str(out/"run.json"),"--in",f],capture_output=True,text=True)
         if r.returncode: sys.exit((r.stderr or r.stdout)[-900:])
-        mark.write_text(what)
+        mark.write_text(json.dumps({"request":what,"files":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}))
     run("model",chord,[C("file.export",path=str(out/"model.glb"),format="glb",chord=chord)],[out/"model.glb"]); base=places(nodes(out/"model.glb")); poses=[]
-    for a in sys.argv[3:]:
+    for a in args[2:]:
         ax,r=a.split("=",1); j,v=r.rsplit(":",1); V=[*map(float,v.split(",")),0]; files=[out/f"p_{ax}_{d:g}.glb" for d in V]
         run(ax,a,[c for d,p in zip(V,files) for c in [C("joint.drive",joint=int(j) if j.isdigit() else j,values=[d])]*2+[C("file.export",path=str(p),format="glb",chord=2)]],files)
         for d,p in zip(V,files):
@@ -44,5 +56,5 @@ def main():
             if d and far<.001: (out/f"{ax}.done").unlink(); sys.exit(f"{ax}: driving joint {j} to {d:g} moved nothing. Is it linked to the slider? Drive the slider of this axis itself (values in mm, deg_per_mm 1).")
             if not d and far>.02: (out/f"{ax}.done").unlink(); sys.exit(f"{ax}: with joint {j} back at 0 a part stands {far:.2f} mm from where the design was saved. Save the design with every joint at 0, and look for a part that stays behind.")
         print(f"{ax}: moves, and comes back",flush=True)
-    (out/"poses.json").write_text(json.dumps({"poses":poses}))
+    (out/"poses.json").write_text(json.dumps({"poses":poses,"files":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [out/"model.glb",*out.glob("p_*.glb")]}}))
 if __name__=="__main__": main()

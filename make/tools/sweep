@@ -3,9 +3,10 @@
 
 MODEL_DIR has motion.json and model.glb.gz from tools/build_model.py (a refused model will do). For stage 4 build one without "join" and
 "replace" in machine.json, before any wires. Each part moves by its own rule there, which build_model.py has checked against the CAD.
-Every axis goes over its whole range in steps of --step mm with the others where they were drawn, then again with the others at each
-combination of their limits. Turning parts turn, bending cables (cables.json) bend. An overlap counts when it is more than the same pair
-has as drawn (overlap-check judges that one). A fin thinner than the step can be jumped over: 2 is for a quick look, 1 for the gate.
+All axes travel together on a full grid of at most 1 mm, including both stop planes against the whole travel of the other axes,
+plus 400 repeatable random poses. Turning parts turn; bending cables bend at their full radius and are checked against each other too.
+Rigid overlaps count when they grow from the drawn pose (overlap-check judges that one); live cable overlaps count there too.
+A fin thinner than the grid step can still be missed: state the step and inspect the photos.
 Then each limit is proven: clear at it, and 1 mm past it something meets.
 
 --reasons: overlaps and limits that are right, a file of its own in the form of `overlap-check --help`. A limit is called "limit X min | limit" and needs a proof file.
@@ -19,10 +20,16 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from motion_schema import reject_unsupported, cable_line
+if __name__=="__main__" and len(sys.argv)>1 and not sys.argv[1].startswith("-"):
+    _manifest=Path(sys.argv[1])/"motion.json"
+    if _manifest.exists():
+        _motion=json.loads(_manifest.read_text())
+        reject_unsupported(_motion["machine"],"sweep",_motion)
 import meshlib as ml
 import numpy as np
 
-MORE = .3            # mm3 more than as drawn
+MORE = 1e-6            # mm3 more than as drawn
 
 
 class Part:
@@ -36,6 +43,7 @@ class Part:
 def load(folder, plant):
     d = Path(folder)
     motion = json.loads((d / "motion.json").read_text())
+    reject_unsupported(motion["machine"],"sweep",motion)
     file = next((p for p in (d / "model.glb.gz", d / "model.glb.gz.refused") if p.exists()), None)
     if not file:
         raise ValueError(f"{d} has no model.glb.gz: run tools/build_model.py")
@@ -58,10 +66,13 @@ def load(folder, plant):
             box = np.array([ends.min(0) - r, ends.max(0) + r])
         parts.append(Part(p["name"], b.solid, box, [a for a in p["slide"] if a in axes], spin, b.why))
     for c in motion.get("cables", []):
-        L = np.array(c.get("lines2") or [c["lines"]], float)
-        at = {c["by"], c.get("by2", c["by"])}
-        box = np.array([L.min((0, 1, 2)) - c["radius"], L.max((0, 1, 2)) + c["radius"]])
-        parts.append(Part(c["name"], None, box, [a for a in c["slide"] if a in axes], line=c, radius=c["radius"] * .9, at=at))
+        L = np.asarray(c.get("lines2",c["lines"]),float).reshape(-1,3)
+        at = {a["by"] for a in c.get("grid",[c])} | ({c["by2"]} if "by2" in c else set()) | ({c["offsets"]["by"]} if "offsets" in c else set())
+        box = np.array([L.min(0) - c["radius"], L.max(0) + c["radius"]])
+        if "offsets" in c:
+            offsets=np.asarray(c["offsets"]["lines"],float).reshape(-1,3)
+            box+=np.array([offsets.min(0),offsets.max(0)])
+        parts.append(Part(c["name"], None, box, [a for a in c["slide"] if a in axes], line=c, radius=c["radius"], at=at))
     if plant:
         import manifold3d as m3
         a = max(axes, key=lambda a: abs(np.subtract(*axes[a]["limits"])))
@@ -94,7 +105,8 @@ def shape(p, q):
         return p.solid
     key = tuple(q[a] for a in p.at)
     if key not in p.made:
-        p.made[key] = ml.tube(ml.cable_line(p.line, q), p.radius)
+        if len(p.made)>=128: p.made.clear()
+        p.made[key] = ml.tube(cable_line(p.line, q), p.radius)
     return p.made[key]
 
 
@@ -110,7 +122,7 @@ class Sweep:
             d = self.shift[i+1:] - self.shift[i]
             e = d[:, :, None, :] * ends[None, :, :, None]
             lo, hi = self.box[i+1:, 0] + e.min(2).sum(1), self.box[i+1:, 1] + e.max(2).sum(1)
-            for j in np.nonzero((lo < self.box[i, 1] - .01).all(1) & (hi > self.box[i, 0] + .01).all(1))[0] + i + 1:
+            for j in np.nonzero((lo < self.box[i, 1] - 1e-6).all(1) & (hi > self.box[i, 0] + .01).all(1))[0] + i + 1:
                 a, b = parts[i], parts[j]
                 if (a.axes or b.axes) and (a.at or b.at or rule(a) != rule(b)):
                     I.append(i), J.append(j)
@@ -120,6 +132,7 @@ class Sweep:
     def volume(self, k, q):
         key = (k, *(round(q[a], 4) for a in self.rel[k]))
         if key not in self.known:
+            if len(self.known)>=10000: self.known.clear()
             a, b = self.parts[self.I[k]], self.parts[self.J[k]]
             A, B = shape(a, q), shape(b, q)
             if A is None or B is None:
@@ -129,23 +142,23 @@ class Sweep:
                 M = np.linalg.inv(place(a, q, self.axes)) @ place(b, q, self.axes)
                 x = A ^ B.transform(M[:3])
                 v = x.volume()
-                self.known[key] = (v, ml.film(x, .1) if v > MORE else 0.)
+                self.known[key] = (v, ml.film(x,.001) if v>MORE else 0.)
         return self.known[key]
 
     def hits(self, q, base):
         """(pair, mm3 more than in the pose `base`) in this pose; mm3 None: cannot be read."""
         off = np.tensordot(self.shift, [q[a] for a in self.axes], (1, 0))
         lo, hi = self.box[:, 0] + off, self.box[:, 1] + off
-        for k in np.nonzero((lo[self.I] < hi[self.J] - .01).all(1) & (hi[self.I] > lo[self.J] + .01).all(1))[0]:
+        for k in np.nonzero((lo[self.I] < hi[self.J] - 1e-6).all(1) & (hi[self.I] > lo[self.J] + .01).all(1))[0]:
             v = self.volume(k, q)
             if v is None:
                 yield k, None
             elif v[0] > MORE and v[1] > 0:
-                w = self.volume(k, base)
+                w = (0.,0.) if self.parts[self.I[k]].line is not None or self.parts[self.J[k]].line is not None else self.volume(k, base)
                 if w is None:
                     yield k, None
                 elif v[0] > w[0] + MORE and v[1] > w[1] + 1e-6:
-                    yield k, v[0] - w[0]
+                    yield k, v[0]
 
 
 def main():
@@ -156,31 +169,35 @@ def main():
     ap.add_argument("--plant", action="store_true")
     ap.add_argument("--out", type=Path, help="every finding as JSON")
     o = ap.parse_args()
-    if not o.step > 0:
-        ap.error("--step must be more than 0")
+    if not 0 < o.step <= 1:
+        ap.error("--step must be more than 0 and at most 1 mm")
     axes, parts = load(o.model, o.plant)
     reasons = ml.Reasons(o.reasons)
     S, t0 = Sweep(axes, parts), time.time()
     drawn = {a: 0. for a in axes}
     print(f"{len(parts)} parts, {sum(bool(p.axes) for p in parts)} move, {len(S.I)} pairs can meet; axes " + ", ".join(f"{a} {v['limits'][0]:g} to {v['limits'][1]:g}" for a, v in axes.items()), flush=True)
     found, unread, poses = {}, {}, 0
-    for a in axes:
-        lo, hi = axes[a]["limits"]
-        others = [b for b in axes if b != a]
-        lines = [drawn] + [dict(zip(others, c)) for c in itertools.product(*(axes[b]["limits"] for b in others))] if others else [drawn]
-        for rest in lines:
-            for v in np.append(np.arange(lo, hi, o.step), hi):
-                q = {**drawn, **rest, a: float(v)}
-                poses += 1
-                for k, mm3 in S.hits(q, drawn):
-                    if mm3 is None:
-                        unread.setdefault(k, q)
-                    elif mm3 > found.get(k, (0,))[0]:
-                        found[k] = (mm3, q)
-        print(f"  {a} done, {poses} poses, {S.n} pair answers, {time.time()-t0:.0f} s", flush=True)
+    unread_parts=[p for p in parts if p.solid is None and p.line is None]
+    for p in unread_parts: print(f"OPEN {p.name}: {p.why or 'no solid'}")
+    # Visit joint combinations, including both stops, rather than only axis
+    # lines and corners. Stream the grid; never keep millions of poses.
+    ticks={a:np.unique(np.r_[np.arange(*v["limits"],o.step),v["limits"]]) for a,v in axes.items()}
+    for values in itertools.product(*(ticks[a] for a in axes)):
+        q=dict(zip(axes,map(float,values))); poses+=1
+        for k, mm3 in S.hits(q,drawn):
+            if mm3 is None: unread.setdefault(k,q)
+            elif mm3>found.get(k,(0,))[0]: found[k]=(mm3,q)
+    # Sub-step faults are possible between grid points; repeatable random
+    # poses supplement the grid, never replace a boundary plane.
+    rng=np.random.default_rng(0)
+    for _ in range(400):
+        q={a:float(rng.uniform(*v["limits"])) for a,v in axes.items()}; poses+=1
+        for k,mm3 in S.hits(q,drawn):
+            if mm3 is None: unread.setdefault(k,q)
+            elif mm3>found.get(k,(0,))[0]: found[k]=(mm3,q)
     at = lambda q: " ".join(f"{a} {q[a]:.1f}" for a in axes)
     names = lambda k: (parts[S.I[k]].name, parts[S.J[k]].name)
-    rows, bad = [], 0
+    rows, bad = [], len(unread_parts)
     for k, (mm3, q) in sorted(found.items(), key=lambda r: -r[1][0]):
         why = reasons.find(*names(k), mm3)
         bad += not why
@@ -194,17 +211,29 @@ def main():
     proven = 0
     for a in axes:
         for end, v in zip(("min", "max"), axes[a]["limits"]):
-            q, past = {**drawn, a: v}, {**drawn, a: v + (1 if end == "max" else -1)}
-            hit = max(((m, k) for k, m in S.hits(past, q) if m), default=None)
-            why = None if hit else reasons.find(f"limit {a} {end}", "limit")
-            proven += bool(hit or why)
-            rows.append(dict(limit=f"{a} {end}", at=v, meets=hit and [*names(hit[1]), round(hit[0], 2)], reason=why))
-            print(f"limit {a} {end} {v:g}: " + (f"1 mm past it {' | '.join(names(hit[1]))} meet, {hit[0]:.2f} mm3" if hit else f"allowed ({why})" if why else "NOT PROVEN, nothing meets 1 mm past it"))
+            other=[b for b in axes if b!=a]
+            hit=None; worst=None; dirty=False
+            for values in itertools.product(*(ticks[b] for b in other)):
+                q={**dict(zip(other,map(float,values))),a:v}
+                direction=1 if end=="max" else -1
+                inward={**q,a:v-direction*min(.001,abs(axes[a]["limits"][1]-axes[a]["limits"][0])/2)}
+                # Even at the drawn pose a point already inside a stop fails.
+                for k,m in S.hits(q,inward):
+                    if m is None or not reasons.find(*names(k),m): dirty=True
+                past={**q,a:v+direction}
+                h=max(((m,k) for k,m in S.hits(past,q) if m),default=None)
+                if h and (hit is None or h>hit): hit,worst=h,q
+            why=None if hit else reasons.find(f"limit {a} {end}","limit")
+            proven+=bool((hit or why) and not dirty)
+            bad+=dirty
+            rows.append(dict(limit=f"{a} {end}",at=v,worst=worst,clear=not dirty,meets=hit and [*names(hit[1]),round(hit[0],6)],reason=why))
+            print(f"limit {a} {end} {v:g}: "+("PENETRATES at the limit; " if dirty else "" if not hit and not why else "clear at limit; ")+(f"1 mm past it {' | '.join(names(hit[1]))} meet at {at(worst)}" if hit else f"allowed ({why})" if why else "NOT PROVEN"))
     faults = reasons.faults + reasons.unused()
     print("\n".join(faults), end="\n" if faults else "")
+    allowed=sum(bool(row.get("reason")) for row in rows if "limit" not in row)
     if o.out:
         o.out.write_text(json.dumps(dict(step=o.step, poses=poses, answers=S.n, findings=rows), indent=1))
-    print(f"sweep: {poses} poses, {S.n} pair answers, {bad} collisions or open pairs, {len(found) + len(unread) - bad} allowed, {proven} of {2 * len(axes)} limits proven, step {o.step:g} mm, {time.time()-t0:.0f} s")
+    print(f"sweep: {poses} poses, {S.n} pair answers, {bad} collisions or open pairs, {allowed} allowed, {proven} of {2 * len(axes)} limits proven, step {o.step:g} mm, {time.time()-t0:.0f} s")
     return int(bool(bad or faults or proven < 2 * len(axes)))
 
 

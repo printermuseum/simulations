@@ -2,11 +2,17 @@
 """finer.py OUT.glb COARSE.glb SIZE=FINE.glb [SIZE=FINE.glb ...]: one model from exports of the same design at several chords.
 A mesh no longer than SIZE mm comes from that finer export (the first that fits), the others stay coarse: round holes, screw heads and lugs
 get smooth edges without the big parts growing. Then use OUT.glb as model.glb for build_model.py. Needs numpy."""
-import json,struct,sys
+import hashlib,json,struct,sys
+from pathlib import Path
 import numpy as np
 def read(p): b=open(p,"rb").read(); n=struct.unpack("<I",b[12:16])[0]; return json.loads(b[20:20+n]),b[28+n:]
 T={5126:np.float32,5125:np.uint32,5123:np.uint16}; K={"SCALAR":1,"VEC3":3}
 def acc(G,B,i): a=G["accessors"][i]; v=G["bufferViews"][a["bufferView"]]; return np.frombuffer(B,T[a["componentType"]],a["count"]*K[a["type"]],v.get("byteOffset",0)+a.get("byteOffset",0)).reshape(-1,K[a["type"]])
+destination=Path(sys.argv[1]); metadata=destination.with_name("poses.json"); pose_data=None
+if destination.name=="model.glb" and metadata.exists():
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools"))
+    from motion_schema import verify_poses
+    pose_data=json.loads(metadata.read_text()); verify_poses(destination.parent,pose_data)
 G,B=read(sys.argv[2]); F=[(float(s),*read(p)) for s,p in (a.split("=",1) for a in sys.argv[3:])]
 for _,g,_b in F: assert [n.get("name") for n in g["nodes"][1:]]==[n.get("name") for n in G["nodes"][1:]],"not the same design"
 node={n["mesh"]:k for k,n in reversed(list(enumerate(G["nodes"]))) if "mesh" in n}   # a mesh is found again by the part that uses it
@@ -23,3 +29,9 @@ for i,m in enumerate(G["meshes"]):
 while len(out)%4: out.append(0)
 G["accessors"],G["bufferViews"],G["buffers"]=accs,views,[{"byteLength":len(out)}]; j=json.dumps(G,separators=(",",":")).encode(); j+=b" "*(-len(j)%4)
 open(sys.argv[1],"wb").write(struct.pack("<4sII",b"glTF",2,28+len(j)+len(out))+struct.pack("<I4s",len(j),b"JSON")+j+struct.pack("<I4s",len(out),b"BIN\0")+bytes(out)); print("meshes from each export, by size limit (0 = coarse):",used,"%.1f MB"%((28+len(j)+len(out))/1e6))
+
+if pose_data is not None:
+    before,_=read(sys.argv[2])
+    if before["nodes"]!=G["nodes"]: raise SystemExit("finer: nodes changed; regenerate poses")
+    pose_data["files"]["model.glb"]=hashlib.sha256(destination.read_bytes()).hexdigest()
+    metadata.write_text(json.dumps(pose_data))

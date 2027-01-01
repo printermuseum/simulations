@@ -13,6 +13,14 @@ A model without wires passes; a part that is called a wire while machine.json ha
 import gzip,json,re,struct,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools"))
+from motion_schema import reject_unsupported, cable_line
+if __name__=="__main__" and len(sys.argv)>1 and not sys.argv[1].startswith("-"):
+    _manifest=Path(sys.argv[1])/"motion.json"
+    if len(sys.argv)>2 and not sys.argv[2].startswith("-") and Path(sys.argv[2]).is_file():
+        reject_unsupported(json.loads(Path(sys.argv[2]).read_text()),"wire_ends.py")
+    if _manifest.exists():
+        _motion=json.loads(_manifest.read_text())
+        reject_unsupported(_motion["machine"],"wire_ends.py",_motion)
 import kit_python
 import numpy as np
 WIRE=r"\b([Ww]ire|[Ll]ead)\b.*, \w+"                      # what counts as a wire when machine.json doesn't say
@@ -25,18 +33,52 @@ def load(d):
         "the part's triangles in mm, in the machine's own axes, before any axis moves"
         M=np.array(p["m"],float).reshape(4,4).T; return np.concatenate([acc(q["attributes"]["POSITION"]).astype(float)[acc(q["indices"]).ravel()].reshape(-1,3,3) for q in G["meshes"][G["nodes"][p["n"]]["mesh"]]["primitives"]])@M[:3,:3].T+M[:3,3]
     return P,tri
-def ends(t):
-    "a wire is a tube with two flat round ends: [(middle, direction, rim points)], found as the flat discs as wide as the tube"
+def square_cap(t,face,normal,r):
+    """Four equal edges, two equal diagonals and a shaft behind each corner."""
+    q=np.unique(face.reshape(-1,3).round(4),axis=0)
+    # A triangulation fan can also include the centre of the square.
+    if len(q)==5:
+        q=q[np.linalg.norm(q-q.mean(0),axis=1)>1e-3]
+    if len(q)!=4: return None
+    # For a long square prism 2*volume/surface approaches half the side.
+    lengths=np.sort(np.linalg.norm(q[:,None]-q,axis=2)[np.triu_indices(4,1)])
+    side=lengths[:4].mean()
+    if not 1.8*r<side<2.2*r or not np.allclose(lengths,side*np.array([1]*4+[np.sqrt(2)]*2),rtol=.01):
+        return None
+    # Reject square patches along a bend. All four rim vertices must have
+    # incident edges running back along the wire, perpendicular to the cut.
+    for corner in q:
+        delta=t-corner
+        near=np.linalg.norm(delta,axis=2).min(1)<1e-3
+        edges=delta[near].reshape(-1,3)
+        length=np.linalg.norm(edges,axis=1)
+        if not np.any((length>1e-3)&(edges@normal<-.999*length)): return None
+    return q.mean(0),normal,q
+
+def ends(t,faces=None):
+    """Return radius and (centre, normal, rim) for round or square cuts.
+    If requested, also collect the cut triangles for other wires to meet."""
     n=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]); a=np.linalg.norm(n,axis=1); ok=a>1e-9; t,n,a=t[ok],n[ok]/a[ok][:,None],a[ok]/2
     r=2*abs(np.einsum("ij,ij->i",t[:,0],np.cross(t[:,1],t[:,2])).sum()/6)/a.sum(); out=[]; left=np.ones(len(t),bool); d=np.einsum("ij,ij->i",n,t[:,0])
     for i in np.argsort(-a):
         if not left[i]: continue
         left[i]=False; g=np.where((n@n[i]>.9995)&(np.abs(d-d[i])<.2*r))[0]
         if a[g].sum()<.72*np.pi*r*r: continue
-        g=g[(np.linalg.norm(t[g]-t[i,0],axis=2).max(1)<2.6*r)&(np.abs(t[g]@n[i]-d[i]).max(1)<.02*r+1e-3)]
+        g=g[np.abs(t[g]@n[i]-d[i]).max(1)<.02*r+1e-3]
+        span=np.linalg.norm(t[g]-t[i,0],axis=2).max(1)
+        # The opposite corner of a square is about 2*sqrt(2)*r away.
+        wide=g[span<3.1*r]
+        if len(wide) in (2,4):
+            cap=square_cap(t,t[wide],n[i],r)
+            if cap is not None:
+                if faces is not None: faces.extend(t[wide])
+                out.append(cap); left[wide]=False; continue
+        g=g[span<2.6*r]
         if a[g].sum()<.72*np.pi*r*r: continue
         q=t[g].reshape(-1,3); m=(q.max(0)+q.min(0))/2; rim=np.unique(q.round(4),axis=0); rr=np.linalg.norm(rim-m,axis=1); left[g]=False
-        if rr.max()<1.25*r and rr.max()>.8*r: out.append((m,n[i],rim[rr>.7*rr.max()]))
+        if rr.max()<1.25*r and rr.max()>.8*r:
+            if faces is not None: faces.extend(t[g])
+            out.append((m,n[i],rim[rr>.7*rr.max()]))
     return r,out
 def distance(P,t):
     "from each point to the nearest of the triangles"
@@ -62,8 +104,11 @@ def same(name,mate):
     n=re.sub(r"( \(\d+\))+$","",name); return n==mate or "/" in mate and (n==mate.split("/",1)[1] or n==mate.replace("/"," "))
 def check(d,machine,listing=False,table=None):
     "the faults, as lines of text"
-    P,tri=load(d); W=machine.get("wires") or {}; are=re.compile(W.get("are",WIRE)); gap=W.get("gap",.5); rules=[[re.compile(x) for x in r] for r in W.get("ends",[])]
+    reject_unsupported(machine,"wire_ends.py")
+    P,tri=load(d); reject_unsupported(P["machine"],"wire_ends.py",P); W=machine.get("wires") or {}; are=re.compile(W.get("are",WIRE)); gap=W.get("gap",.5); rules=[[re.compile(x) for x in r] for r in W.get("ends",[])]
     ax={a:v for a,v in P["machine"]["axes"].items() if "dir" in v and "limits" in v}; places=[{a:v["limits"][0]*(1-f)+v["limits"][1]*f for a,v in ax.items()} for f in (0,.5,1)]
+    import itertools
+    places += [dict(zip(ax,values)) for values in itertools.product(*(v["limits"] for v in ax.values()))]
     shift=lambda p,at: sum((np.array(ax[a]["dir"],float)*at[a] for a in p["slide"] if a in ax),np.zeros(3))
     wires=[p for p in P["parts"] if are.search(p["name"])]; rest=[p for p in P["parts"] if not are.search(p["name"])]; bad=[]; T={}; used=set(); worst=0; cables=0
     box={}; seen={}; want=mates(table) if table else {}
@@ -77,10 +122,13 @@ def check(d,machine,listing=False,table=None):
     def tris(p):
         if p["n"] not in T: T[p["n"]]=tri(p); q=T[p["n"]].reshape(-1,3); box[p["n"]]=(q.min(0),q.max(0))
         return T[p["n"]]
+    caps={}
+    for w in wires:
+        faces=[]; ends(tris(w),faces); caps[w["n"]]=np.asarray(faces)
     def reach(w,e,p,at):
         "from this end of the wire to the part, in this place of the machine"
         t=tris(p); s=(shift(w,at)-shift(p,at)).round(6); m,_,rim=e; key=(w["n"],*m,p["n"],*s)
-        if key not in seen: seen[key]=gauge(t,box[p["n"]],s,m,rim)
+        if key not in seen: seen[key]=float(distance(rim+s,caps[p["n"]]).min()) if p["n"] in caps and len(caps[p["n"]]) else (np.inf if p["n"] in caps else gauge(t,box[p["n"]],s,m,rim))
         return seen[key]
     def gauge(t,b,s,m,rim):
         lo,hi=b; far=np.linalg.norm(np.maximum(0,np.maximum(lo-m-s,m+s-hi)))
@@ -89,9 +137,7 @@ def check(d,machine,listing=False,table=None):
         k=np.linalg.norm(np.maximum(0,np.maximum(t.min(1)-m-s,m+s-t.max(1))),axis=1); return float(distance(rim+s,t[k<=k.min()+8]).min())
     def cable(c,at):
         "the two ends of a bending cable in this place of the machine"
-        f=lambda L: np.array([np.interp(at[c["by"]],c["at"],L[:,j,x]) for j in (0,-1) for x in range(3)]).reshape(2,3)
-        if "by2" not in c: return f(np.array(c["lines"],float))
-        Q=np.array([f(np.array(l,float)) for l in c["lines2"]]); return np.array([np.interp(at[c["by2"]],c["at2"],Q[:,j,x]) for j in (0,1) for x in range(3)]).reshape(2,3)
+        return cable_line(c,at)[[0,-1]]
     def into(w,e,x,at):
         "from this end of a wire to the mouth of a bending cable (a loom) whose name fits"
         m=e[0]+shift(w,at); return [(max(0.,min(np.linalg.norm(q+shift(c,at)-m) for q in cable(c,at))-c["radius"]),c["name"]) for c in P.get("cables",[]) if x.search(c["name"])]
@@ -120,11 +166,11 @@ def check(d,machine,listing=False,table=None):
             continue
         k=next((i for i,x in enumerate(rules) if x[0].search(w["name"])),None)
         if k is None: bad.append(f"{w['name']}: machine.json has no rule for what it ends in (wires.ends)"); continue
-        used.add(k); G=[[max(((min([(reach(w,e,p,at),p["name"]) for p in rest if x.search(p["name"])]+into(w,e,x,at),default=(np.inf,"no such part")),i) for i,at in enumerate(places)),key=lambda q:q[0][0]) for x in rules[k][1:]] for e in E]
+        used.add(k); G=[[max(((min([(reach(w,e,p,at),p["name"]) for p in P["parts"] if p["n"]!=w["n"] and x.search(p["name"])]+into(w,e,x,at),default=(np.inf,"no such part")),i) for i,at in enumerate(places)),key=lambda q:q[0][0]) for x in rules[k][1:]] for e in E]
         pick=min(([G[0][0],G[1][1]],[G[0][1],G[1][0]]),key=lambda q:max(q[0][0][0],q[1][0][0])); worst=max(worst,*(q[0][0] for q in pick if q[0][0]<=gap),0)
         class On:                                            # a test on names in the shape of a compiled expression
             def __init__(self,f): self.search=f
-        landed(w["name"],E,lambda e,f: max(min([reach(w,e,p,at) for p in rest if f(p["name"])]+[g for g,_ in into(w,e,On(f),at)],default=np.inf) for at in places))
+        landed(w["name"],E,lambda e,f: max(min([reach(w,e,p,at) for p in P["parts"] if p["n"]!=w["n"] and f(p["name"])]+[g for g,_ in into(w,e,On(f),at)],default=np.inf) for at in places))
         for e,((g,n),i) in zip(E,pick):
             if g>gap: bad.append(f"{w['name']}: its end at {np.round(e[0],1).tolist()} is {g:.1f} mm from {n}"+(f" (place {i+1} of 3)" if i else ""))
     bad+=[f"wires.ends: no wire is called {r[0].pattern}" for i,r in enumerate(rules) if i not in used and not listing]

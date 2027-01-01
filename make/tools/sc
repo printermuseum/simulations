@@ -6,6 +6,11 @@ set -eu
 cli=${SOLIDCRAFT_BIN:-$(command -v solidcraft-cli || true)}
 [ -n "$cli" ] || { echo "sc: no solidcraft-cli on PATH (see make/GUIDE.md), or set SOLIDCRAFT_BIN" >&2; exit 127; }
 if [ "${1:-}" = script ] && [ $# -lt 2 ]; then echo "sc: script needs a file; without one it waits for typing and holds up everybody" >&2; exit 2; fi
+if [ "${1:-}" = commands ] || [ "${1:-}" = --help ] || [ "${1:-}" = -h ] || [ "${2:-}" = --help ] || [ "${2:-}" = -h ]; then exec "$cli" "$@"; fi
 lock=${TMPDIR:-/tmp}/solidcraft-$(id -u).lock
-if [ "${1:-}" != mcp ] && command -v flock > /dev/null; then exec flock "$lock" nice -n 10 "$cli" "$@"; fi
+if [ "${1:-}" != mcp ] && command -v flock > /dev/null; then
+  exec 9>"$lock"
+  if ! flock -n 9; then echo "sc: waiting for the local CLI lock; the run has not started" >&2; flock 9; fi
+  exec nice -n 10 "$cli" "$@"
+fi
 exec nice -n 10 "$cli" "$@"

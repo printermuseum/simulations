@@ -91,14 +91,30 @@ def from_solidcraft(design, row, chord):
         first = []
         if row:
             first = [{"command": "config.activate", "params": {"row": row}}, {"command": "file.save", "params": {"path": "row.sc"}}]
-        r = run(d, "mesh", first + [{"command": "inspect.measure", "params": {}}, {"command": "file.export", "params": {"path": "design.glb", "format": "glb", "chord": chord}}], design.resolve())
+        try:
+            r = run(d, "mesh", first + [{"command": "inspect.measure", "params": {}}, {"command": "file.export", "params": {"path": "design.glb", "format": "glb", "chord": chord}}], design.resolve())
+        except (RuntimeError,OSError,ValueError,subprocess.TimeoutExpired):
+            # A failed export must not erase the independently measured inventory.
+            r=run(d,"measure",first+[{"command":"inspect.measure","params":{}}],design.resolve())
+            inventory=r[len(first)]["bodies"]
+            files=[]
+            for i,name in enumerate(dict.fromkeys(b["name"] for b in inventory)):
+                target=d/f"body-{i}.glb"
+                target.unlink(missing_ok=True)
+                try:
+                    run(d,f"body-{i}",[{"command":"file.export","params":{"path":target.name,"bodies":[name],"format":"glb","chord":chord}}],d/"row.sc" if row else design.resolve())
+                    ml.read(target)
+                    files.append(target.name)
+                except (RuntimeError,OSError,ValueError,subprocess.TimeoutExpired):
+                    print(f"OPEN {name}: its own export failed",flush=True)
+            (d/"individual.json").write_text(json.dumps(files))
         (d / "bodies.json").write_text(json.dumps(r[len(first)]["bodies"]))
         (d / "done").touch()
     volumes = collections.defaultdict(list)
     for b in json.loads((d / "bodies.json").read_text()):
         if b.get("volume_mm3"):
             volumes[bare(b["name"])].append(b["volume_mm3"])
-    return d, d / "row.sc" if row else design.resolve(), ml.read(d / "design.glb"), volumes
+    return d, d / "row.sc" if row else design.resolve(), ([b for name in json.loads((d/"individual.json").read_text()) for b in ml.read(d/name)] if (d/"individual.json").exists() else ml.read(d / "design.glb")), volumes
 
 
 def again(d, design, name, volumes, chord):
@@ -167,6 +183,7 @@ def main():
     pairs = [(i, j) for i, j in ml.close_pairs(np.array([b.box for b in bodies]), .01)
              if (want is None or any(len(q) == 2 and any(x in names[i] and y in names[j] for x, y in (tuple(q), tuple(q)[::-1])) or len(q) == 1 and q <= names[i] & names[j] for q in want))
              and (not o.bodies or names[i] & set(o.bodies) or names[j] & set(o.bodies))]
+    rows += [dict(a=b.name,b="everything",answer="OPEN",method="mesh",why=why[i]) for i,b in enumerate(bodies) if why[i] and not any(i in pair for pair in pairs)]
     print(f"{len(bodies)} bodies, {len(pairs)} close pairs, {sum(v is not None for v in why.values())} bodies without a mesh to trust", flush=True)
     hard = {i for q in pairs for i in q if why[i]}
     answer = None

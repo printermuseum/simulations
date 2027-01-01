@@ -39,14 +39,14 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 4 | Every axis reaches both ends and returns; nothing left behind or loose | `cad-check motion`, in every configuration | one configuration |
-| G | 4 | Limits are where parts meet, proven at each end: clear at it, overlap 1 mm past it | `sweep`: every limit proven | limits copied from the published build volume |
-| G | 3 | No collision over the travel, axes at their ends too | `sweep` exits 0, after it found its planted block; its list of allowed contacts read by the checker | `cad-check motion` saying OK (it passes through parts); a sweep answering with 0 samples; a step over 1 mm |
-| | 4 | Ratios are true: pulley teeth, screw lead, both motors of a CoreXY; belts stay in their clamps; parts keep their shape while moving | positions at both ends; pictures; volume of a cut part the same in every pose | a belt joined to the motor while its ends ride the bed; a cut that stays behind when the part moves |
+| G | 4 | Limits are where parts meet, proven at each end: clear at it, overlap 1 mm past it | `sweep`: clear at each limit (0.001 mm contact tolerance, 0.000001 mm³), contact 1 mm past it, worst positions of the other axes recorded | limits copied from the published build volume |
+| G | 3 | No collision over the travel, axes at their ends too | `sweep` exits 0 after finding its planted block: the full joint grid at ≤1 mm, both stop planes against the full travel of the other axes, plus repeatable random poses. Rerun the whole sweep after a repair; the checker reads every contact allowance | `cad-check motion` saying OK (it passes through parts); a sweep answering with 0 samples; a step over 1 mm |
+| | 4 | Ratios are true: pulley teeth, screw lead, both motors of a CoreXY; belts stay in their clamps; parts keep their shape while moving | independently measured teeth, pitch diameters and screw leads against the modeled drive ratios; positions at both ends; pictures; volume of a cut part the same in every pose | a belt joined to the motor while its ends ride the bed; a cut that stays behind when the part moves |
 
 ## 5. Wiring (10)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
-| G | 4 | A cable between two parts that move against each other is a live cable with a real length and diameter | `route.check` against the parts near it; pictures at both ends of every axis; the whole travel | a path drawn once at home; a check at one pose |
+| G | 4 | A cable between two parts that move against each other is a live cable with a real length and diameter | `route.check` and `sweep` with every live cable against bodies and other cables over the full joint grid; planted cable block found; pictures at both ends of every axis | a path drawn once at home; a check at one pose |
 | G | 3 | No wire through metal or plastic, floating, stopping short or hanging below the nozzle | overlap check of all wires at several poses; `look-check` with every finding fixed or allowed by name with its reason | |
 | G | 3 | Each end is what is really there, looked up one by one: the exact plug or housing, or bare tinned conductor on a lug with solder | --wire-ends against parts.csv, cited steps or photos and close-ups | the plug that matches the header, without a photo; insulation running through a lug |
 

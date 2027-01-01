@@ -182,6 +182,7 @@ class Reasons:
     def __init__(self, path=None):
         import csv
         import re
+        import math
         self.rows, self.faults = [], []
         if not path:
             return
@@ -194,7 +195,7 @@ class Reasons:
                 except (KeyError, ValueError, re.error) as e:
                     self.faults.append(f"{path}:{line}: {e}")
                     continue
-                if len(row["why"]) < 8 or row["re"].search("") or not (row["most"] > 0 or row["proof"]):
+                if not math.isfinite(row["most"]) or row["most"]<0 or len(row["why"]) < 8 or row["re"].search("") or not (row["most"] > 0 or row["proof"]):
                     self.faults.append(f"{path}:{line}: needs a pair that is not everything, a reason, and max_mm3 or proof")
                 elif row["proof"] and not (self.root / row["proof"]).is_file():
                     self.faults.append(f"{path}:{line}: proof {row['proof']} is not there")

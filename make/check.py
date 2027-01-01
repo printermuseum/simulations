@@ -173,6 +173,10 @@ def model(folder):
     machine = json.loads((folder / "machine.json").read_text())
     motion = json.loads((folder / "motion.json").read_text())
     m = motion["machine"]
+    sys.path.insert(0,str(TOOLS))
+    from motion_schema import reject_unsupported
+    reject_unsupported(machine,"make/check.py")
+    reject_unsupported(m,"make/check.py",motion)
     say(all("_example" not in obj and obj.get("title") != "MACHINE NAME"
             and "WHO, LICENCE" not in obj.get("credit", "") for obj in (machine, m)),
         "sample machine values replaced")
@@ -225,7 +229,7 @@ if __name__ == "__main__":
                 p = run([sys.executable, MAKE.parent / "tools/wire_ends.py", options.model, "--table", options.wire_ends])
                 say(p.returncode == 0, "each wire ends on the part or terminal of wire-ends.csv", tail(p))
         if options.glb:
-            p = run([sys.executable, TOOLS / "plain-parts", options.glb, "--allow", options.allow])
+            p = run([sys.executable, TOOLS / "plain-parts", options.glb, "--allow", options.allow, *(["--evidence",options.evidence] if options.evidence else [])])
             print(p.stdout, end="")
             say(p.returncode == 0, "exported shapes", tail(p))
         elif not options.evidence:

@@ -7,12 +7,14 @@ Writes run.json.gz (motor positions, states, screen pictures (tools/SCREENS.md),
 The 8-bit simulator's log (axes "X", "closed" switches, every serial line) is read too.
 --e-scale: the firmware's E steps/mm over the machine's own, if they differ (the motor then turns more than the file says).
 --on: a fan wired to the power, turning from the start.
+--signals: comma-separated names of active-high signal events to keep under run.leds.
 A line's time is when the nozzle reached its end: the extruder motor tells roughly when, the X, Y and Z motors tell exactly. Needs numpy."""
 import json,sys,gzip,re
 from pathlib import Path
 import numpy as np
 EV,GC,OUT=map(Path,sys.argv[1:4]); tr={a:([],[]) for a in "xyze"}; ev=[]
 opt=dict(zip(sys.argv[4::2],sys.argv[5::2])); ESC=float(opt.get("--e-scale",1))
+signals={name:[] for name in opt.get("--signals","").split(",") if name}
 if "--on" in opt: ev.append([0.0,"fan",opt["--on"],1.0])
 SW={"x_min":"x","x_max":"x","y_min":"y","y_max":"y","z_probe":"z","z_min":"z"}; said={}; heat={}; screens={}; knob=[]; last_time=0
 def eight_bit(e):
@@ -44,6 +46,8 @@ for e in map(json.loads,open(EV)):
     if k=="axis" and e["axis"] in tr: q=tr[e["axis"]]; q[0].append(t); q[1].append(e["pos"])
     elif k=="heater": ev.append([t,"heater",e["heater"],round(e["temp"],1),round(e.get("duty",0),2)])
     elif k=="fan": ev.append([t,"fan",e["name"],round(e["duty"],2)])
+    elif k=="signal" and e.get("name") in signals:
+        signals[e["name"]].append([t,max(0,min(1,float(e["value"])))])
     elif k=="endstop": ev.append([t,"switch",e["name"],int(e["pressed"])])
     elif k=="motor": ev.append([t,"motor",e["motor"],int(e["on"])])
     elif k=="screen" and "frame" in e:
@@ -103,11 +107,13 @@ for i,l in enumerate(L):
         acc+=de; d=0 if None in(a["X"],a["Y"]) else float(np.hypot(st["X"]-a["X"],st["Y"]-a["Y"])+abs((st["Z"] or 0)-(a["Z"] or 0))); mv.append((i,de,acc,d,st["X"],st["Y"],st["Z"]))
 A=np.array([m[2] for m in mv])*ESC; T,E=tr["e"]; hw=np.maximum.accumulate(E); off=hw[-1]-A.max()
 # the most filament ever pushed only grows, in the file and at the motor: no retraction can lead the match astray
-W=off+np.maximum.accumulate(A); new=np.concatenate([[W[0]>off+.004],np.diff(W)>1e-6])
+# firmware rounds at every G92 E: over a long print that adds up (0.06 mm on the Ultimaker Original), so the shift grows from the start's to the end's
+M=np.maximum.accumulate(A); off0=float(E[0]); off=off0+(off-off0)*np.clip(M/max(M[-1],1e-9),0,1) if abs(off-off0)<.3 else np.full(len(M),off)
+W=off+M; new=np.concatenate([[W[0]>off[0]+.004],np.diff(W)>1e-6])
 up=np.concatenate([[True],np.diff(hw)>1e-9]); up[1:]|=np.concatenate([up[2:],[True]]); HT,HE=T[up],hw[up]+np.arange(up.sum())*1e-12
 def when(w): return np.interp(w,HE,HT)
 de=(np.array([m[1] for m in mv])*ESC).clip(1e-6); t1,t0=when(W-np.minimum(.001,.2*de)),when(W-np.minimum(.015,.7*de)); t1=np.where(t1-t0>.4,t0+.01,t1)            # its last bit came after a pause only because a report missed the peak
-prev0=float(T[np.flatnonzero(E>off+.02)[0]])-2
+prev0=float(T[np.flatnonzero(E>off[0]+.02)[0]])-2
 tl=[float(t1[k]) if new[k] and mv[k][1]>0 else None for k in range(len(mv))]; now=prev0
 for k in range(len(tl)):
     if tl[k] is not None: now=tl[k]=max(now,tl[k])
@@ -148,6 +154,7 @@ pack={"v":1,"end":round(float(tend),2),"print":[round(float(out[first]),2),round
 for a,q in tr.items():
     x,y=thin(*q,.012); pack["axes"][a]=[D(np.round(x*1000)),D(np.round(y*100))]; print(a,len(q[0]),"->",len(x))
 if knob: pack["knob"]=knob
+if any(signals.values()): pack["leds"]={k:sorted(v,key=lambda x:x[0]) for k,v in signals.items() if v}
 if screens:
     pack["end"]=max(tend,last_time)
     pack["screens"]=screens

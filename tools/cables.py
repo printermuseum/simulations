@@ -27,13 +27,21 @@ def even(P,L,what):
     P=np.array(P); l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]
     if abs(l[-1]-L)>3: print(f"{what}: traced {l[-1]:.1f} mm of {L}")
     return np.c_[[np.interp(np.linspace(0,l[-1],N),l,P[:,k]) for k in range(3)]].T
-def trace(f,p,d,end,L,near):
-    m=trimesh.load(f,force="mesh"); V=m.vertices*1000; m=trimesh.Trimesh(np.c_[V[:,0],-V[:,2],V[:,1]],m.faces); m.merge_vertices(); P=[p]; d=d/np.linalg.norm(d); run=0
-    while run<L-2:                                       # cut the tube 1 mm further on, take the middle of the cut
-        t=P[-1]+d; s=trimesh.intersections.mesh_plane(m,d,t); s=ring(s,t) if len(s) else s; s=s[np.linalg.norm(s.mean(1)-t,axis=1)<near] if len(s) else s
-        if len(s)<4: raise SystemExit(f"{f}: lost the tube after {run:.0f} mm. Are start, direction and joint values those of the design?")
+def trace(f,p,d,end,L,near,step=1):
+    if isinstance(f,trimesh.Trimesh):
+        m=f
+    else:
+        m=trimesh.load(f,force="mesh"); V=m.vertices*1000; m=trimesh.Trimesh(np.c_[V[:,0],-V[:,2],V[:,1]],m.faces)
+    if step<=0: raise ValueError("step must be positive")
+    m.merge_vertices(); P=[p]; d=d/np.linalg.norm(d); run=0
+    while run<L-2*step:                                       # cut the tube further on, take the middle of the cut
+        t=P[-1]+step*d; s=trimesh.intersections.mesh_plane(m,d,t); s=ring(s,t) if len(s) else s; s=s[np.linalg.norm(s.mean(1)-t,axis=1)<near] if len(s) else s
+        if len(s)<4: raise SystemExit(f"{f}: lost the tube after {run:.0f} mm")
         w=np.linalg.norm(s[:,1]-s[:,0],axis=1); c=(s.mean(1)*w[:,None]).sum(0)/w.sum(); q=c-P[-1]; run+=np.linalg.norm(q); d=q/np.linalg.norm(q)*.7+d*.3; d/=np.linalg.norm(d); P.append(c)
-    return even(P+[end],L,f)
+    P=np.array(P+[end]); l=np.r_[0,np.cumsum(np.linalg.norm(np.diff(P,axis=0),axis=1))]
+    if abs(l[-1]-L)>3: print(f"{f}: traced {l[-1]:.1f} mm of {L}")
+    return np.c_[[np.interp(np.linspace(0,l[-1],N),l,P[:,k]) for k in range(3)]].T
+
 def bend(p0,t0,p1,t1,L):
     "the line of length L from p0 (leaving along t0) to p1 (arriving against t1) that bends least"
     from scipy.optimize import minimize
@@ -59,10 +67,62 @@ def solidcraft(sc,j,places,T):
     json.dump({"commands":C},open(f"{T}/run.json","w")); r=subprocess.run([CLI,"run",f"{T}/run.json","--in",sc],capture_output=True,text=True)
     if r.returncode: sys.exit(r.stderr[-900:])
     return [trace(f"{T}/{i}.glb",ends(j,*p)[0],np.array(j["start"][1],float),ends(j,*p)[1],j["length"],j["radius"]*1.6) for i,p in enumerate(places)]
+def grid_job(j, directory, sc=None, row=None):
+    """Use one or two axes, outermost first. Pre-exported jobs can
+    share a mesh export for every cable in the same pose."""
+    from itertools import product
+    axes=j.get("grid",[j])
+    ticks=[np.linspace(a["from"],a["to"],a.get("steps",7 if len(axes)>1 else 17)) for a in axes]
+    points=list(product(*ticks))
+    paths=[j.get("samples",directory+"/{i}.glb").format(i=i) for i in range(len(points))]
+    if row is not None:
+        if len(axes)!=2 or "samples" not in j: raise ValueError("rows require a sampled grid")
+        cells=slice(row*len(ticks[1]),(row+1)*len(ticks[1]))
+        points,paths=points[cells],paths[cells]
+        ticks[0]=ticks[0][row:row+1]
+    if "samples" not in j:
+        commands=[]
+        for values,path in zip(points,paths):
+            for a,v in zip(axes,values):
+                commands.extend([{"command":"joint.drive","params":{"joint":a["joint"],"values":[v*a["deg_per_mm"]]}}]*2)
+            commands.append({"command":"file.export","params":{"path":path,"format":"glb","chord":.03,"bodies":[j["name"]]}})
+        with open(directory+"/run.json","w") as stream:
+            json.dump({"commands":commands},stream)
+        subprocess.run([CLI,"run",directory+"/run.json","--in",sc],check=True)
+    lines=[]
+    for values,path in zip(points,paths):
+        start=np.array(j["start"][0],float)
+        end=np.array(j["end"],float)
+        for a,v in zip(axes,values):
+            offset=np.eye(3)[UNIT[a["by"]]]*v*a.get("sign",1)
+            if a.get("start_moves",j.get("start_moves")): start+=offset
+            else: end+=offset
+        if "samples" in j:
+            scene=trimesh.load_scene(path)
+            mesh=scene.geometry[j["name"]]
+            # Route meshes in a shared export are in the CAD frame.
+            path=mesh
+        lines.append(trace(path,start,np.array(j["start"][1],float),end,j["length"],j["radius"]*1.6,j.get("step",1)))
+    shape=[len(t) for t in ticks]+[N,3]
+    result=dict(name=j["name"],slide=j["rides"],radius=j["radius"],colour=j.get("colour","#1b1b1d"),
+                lines=np.array(lines).reshape(shape).round(2).tolist())
+    grid=[dict(by=a["by"],at=t.round(3).tolist()) for a,t in zip(axes,ticks)]
+    if len(grid)==1: result.update(grid[0])
+    else: result["grid"]=grid
+    return result
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("design"); ap.add_argument("jobs"); ap.add_argument("out",type=Path); ap.add_argument("--fast",action="store_true"); o=ap.parse_args()
     work=Path(str(o.out)+".work").resolve(); work.mkdir(parents=True,exist_ok=True); res=[]; stamp=hashlib.sha256(Path(o.design).read_bytes()).hexdigest()
     for j in json.load(open(o.jobs)):
+        if "grid" in j or "samples" in j:
+            if o.fast: sys.exit("--fast uses by/by2 jobs; grid/samples jobs use their measured exports")
+            with tempfile.TemporaryDirectory(dir=work) as directory:
+                result=grid_job(j,directory,o.design)
+                if "wrap" in j: result["wrap"]=j["wrap"]
+                res.append(result)
+            continue
         at=np.linspace(j["from"],j["to"],j.get("steps",17)); at2=np.linspace(j["from2"],j["to2"],j.get("steps2",9)) if "by2" in j else [None]; rows=[]
         with tempfile.TemporaryDirectory(dir=work) as T:
             if o.fast:
@@ -77,6 +137,6 @@ def main():
                     keep=work/(hashlib.sha256(json.dumps([stamp,j,v2]).encode()).hexdigest()[:16]+".json")
                     if not keep.exists(): keep.write_text(json.dumps([P.round(2).tolist() for P in solidcraft(o.design,j,[(v,v2) for v in at],T)]))
                     rows.append(json.loads(keep.read_text())); print(j["name"],"" if v2 is None else f"{j['by2']} {v2:.1f}","done",flush=True)
-        res.append({"name":j["name"],"by":j["by"],"slide":j["rides"],"radius":j["radius"],"colour":j.get("colour","#1b1b1d"),"at":at.round(3).tolist(),"lines":rows[len(rows)//2],**({"by2":j["by2"],"at2":np.round(at2,3).tolist(),"lines2":rows} if "by2" in j else {})})
+        res.append({"name":j["name"],**({"wrap":j["wrap"]} if "wrap" in j else {}),"by":j["by"],"slide":j["rides"],"radius":j["radius"],"colour":j.get("colour","#1b1b1d"),"at":at.round(3).tolist(),"lines":rows[len(rows)//2],**({"by2":j["by2"],"at2":np.round(at2,3).tolist(),"lines2":rows} if "by2" in j else {})})
     o.out.write_text(json.dumps(res,separators=(",",":")))
 if __name__=="__main__": main()

@@ -196,12 +196,12 @@ class Controls(unittest.TestCase):
         self.assertTrue(faults(rows[:-1], None))
         self.assertTrue(faults(rows[:-1]+[dict(rows[-1], library="key")], None))
         # a part whose maker names no number, a rod bought by length, a board without a free layout
-        plain = dict(base, photo="photo 3.2#1", assumed="body length", match="step 3.2 and photo 3.2#4 of the label side: none printed")
+        plain = dict(base, searched="guide: step 3.2; photos: photo 3.2#4; files: parts list; shop: motor page", reviewed="yes", photo="photo 3.2#1", assumed="body length", match="step 3.2 and photo 3.2#4 of the label side: none printed")
         extra = [dict(plain, kind="bought", name="X motor", mpn="not published", method="photo", library="motor"),
                  dict(plain, kind="stock", name="X rod", size="8 x 370", library="rod"),
                  dict(plain, kind="board", name="main pcb", method="photo", connectors="J1", library="main", no3d="search log 4: the layout has no licence")]
         self.assertEqual(faults(rows+extra, None), [])
-        for i, wrong in ((0, dict(mpn="unknown")), (0, dict(match="none found")), (0, dict(photo="")), (0, dict(assumed="")), (0, dict(mpn="A7")),
+        for i, wrong in ((0, dict(mpn="unknown", searched="")), (0, dict(match="none found")), (0, dict(photo="")), (0, dict(assumed="")), (0, dict(mpn="A7")),
                          (1, dict(size="")), (1, dict(photo="")), (2, dict(no3d="")), (2, dict(no3d="too much work")), (2, dict(photo="")), (2, dict(assumed=""))):
             self.assertTrue(faults(rows+[dict(extra[i], **wrong)], None), wrong)
         # the screws inside a bought motor belong to the motor; a loose one beside it does not
@@ -257,7 +257,7 @@ class Controls(unittest.TestCase):
         parts = [wire, dict(name="J4", kind="plug"), dict(name="black housing", kind="plug"),
                  dict(name="motor", kind="bought")]
         a = dict(wire="X cable", end="A", termination="Dupont", part="black housing",
-                 positions="2", colour="black", wires="red|blue", mate="J4", proof="photo 2.1#3")
+                 positions="2", colour="black", wires="red|blue", mate="J4", proof="photo 2.1#3", seen="yes", leaves="away from board")
         b = dict(a, end="B", termination="bare tinned", part="", mate="motor", proof="step 2.3")
         self.assertEqual(list(wire_faults(parts, [a, b])), [])
         self.assertEqual(list(wire_faults(parts, [a, dict(b, mate="motor/terminal 1")])), [])
