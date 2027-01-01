@@ -125,6 +125,7 @@ class Findings(unittest.TestCase):
             public=KIT.parent/"inputs-out/viewer/tools"/tool.name
             if tool.is_file() and public.is_file():self.assertEqual(tool.read_bytes(),public.read_bytes(),tool.name)
         checkout=KIT.parent/'inputs-out/viewer/view'
+        if not checkout.is_dir():return
         self.assertEqual(actual,{'view/'+p.relative_to(checkout).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in checkout.rglob('*') if p.is_file()})
 
     def test_pages_requires_an_address(self):

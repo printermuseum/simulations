@@ -132,7 +132,7 @@ let floorShade;      // the soft shade under the machine, gone when the machine 
 const joint=(a,p)=>AX[a].zero+AX[a].sign*p, back=(a,j)=>(j-AX[a].zero)/AX[a].sign, dir={}; for(const a in AX) if(AX[a].dir) dir[a]=new THREE.Vector3(...AX[a].dir);
 const off=new THREE.Vector3(), M1=new THREE.Matrix4(), fanAngle={}, SW=mm.switches||(mm.lever?[{axis:"x",...mm.lever,press:mm.button}]:[]), swv={}
 // ---------- cables that bend: SolidCraft's own shapes at some places of the axis, and between them a blend
-const cableWrap=(motion.cables||[]).some(c=>c.wrap)?await import("./wrap.js"):null;
+const cableWrap=(motion.cables||[]).some(c=>c.wrap?.pitch)?await import("./wrap.js"):null;
 for(const c of motion.cables||[]) if(c.by2){c.grid=[{by:c.by2,at:c.at2},{by:c.by,at:c.at}]; c.lines=c.lines2; delete c.by2;}
 const cables=(um?um.routes(motion.cables):motion.cables||[]).map(c=>{c.channels=motion.channels; const n=c.route?sampleCable(c,{x:0,y:0,z:0},THREE.Vector3,{}).length:(c.grid||[c]).reduce(l=>l[0],c.lines).length, K=um?64:12, g=new THREE.BufferGeometry(), I=[]; for(let i=0;i<n-1;i++) for(let k=0;k<K;k++){const a=i*K+k, b=i*K+(k+1)%K; I.push(a,b,b+K,a,b+K,a+K)}
   for(const s of ["position","normal"]) g.setAttribute(s,new THREE.BufferAttribute(new Float32Array(n*K*3),3)); g.setIndex(I); const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c.colour,roughness:.75,side:THREE.DoubleSide})), o=new THREE.Group(); if(c.stripe){
@@ -141,7 +141,7 @@ const cables=(um?um.routes(motion.cables):motion.cables||[]).map(c=>{c.channels=
     g.setAttribute("color",new THREE.BufferAttribute(rgb,3));
     mesh.material.color.set(0xffffff); mesh.material.vertexColors=true;
   }
-  if(c.wrap){g.setAttribute("wrapUV",new THREE.BufferAttribute(new Float32Array(n*K*3),3));cableWrap.wrapMaterial(THREE,mesh.material,c.wrap);}
+  if(c.wrap?.pitch){g.setAttribute("wrapUV",new THREE.BufferAttribute(new Float32Array(n*K*3),3));cableWrap.wrapMaterial(THREE,mesh.material,c.wrap);}
   mesh.frustumCulled=false; o.matrixAutoUpdate=false; o.add(mesh); S.add(o);
   um?.finish(c,mesh,n,K);
   everything.push({o,vis:sets.filter(([,r])=>r?.test(c.name)).map(([k])=>k),names:[c.name]}); return {c,o,g,n,K,was:null}});
@@ -151,7 +151,7 @@ function bend(j){for(const L of cables){const {c,o,g,n,K}=L; off.set(0,0,0); for
   const X=g.attributes.position.array, N=g.attributes.normal.array;
   const t=new THREE.Vector3(), u=new THREE.Vector3(), w=new THREE.Vector3(); t.subVectors(P[1],P[0]).normalize(); u.set(Math.abs(t.x)<.8?1:0,Math.abs(t.x)<.8?0:1,0);
   for(let k=0,m=0;k<n;k++){t.subVectors(P[Math.min(n-1,k+1)],P[Math.max(0,k-1)]).normalize(); u.addScaledVector(t,-u.dot(t)).normalize(); w.crossVectors(t,u); for(let q=0;q<K;q++,m+=3){const a=q/K*2*Math.PI, x=Math.cos(a), y=Math.sin(a); for(const [d,e] of [[0,"x"],[1,"y"],[2,"z"]]){N[m+d]=u[e]*x+w[e]*y; X[m+d]=P[k][e]+c.radius*N[m+d]}}}
-  if(c.wrap){const uv=g.attributes.wrapUV.array;let length=0;for(let i=0;i<n;i++){if(i)length+=P[i].distanceTo(P[i-1]);for(let k=0;k<K;k++){uv[3*(i*K+k)]=Math.cos(k/K*2*Math.PI);uv[3*(i*K+k)+1]=Math.sin(k/K*2*Math.PI);uv[3*(i*K+k)+2]=length;}}g.attributes.wrapUV.needsUpdate=true;}
+  if(c.wrap?.pitch){const uv=g.attributes.wrapUV.array;let length=0;for(let i=0;i<n;i++){if(i)length+=P[i].distanceTo(P[i-1]);for(let k=0;k<K;k++){uv[3*(i*K+k)]=Math.cos(k/K*2*Math.PI);uv[3*(i*K+k)+1]=Math.sin(k/K*2*Math.PI);uv[3*(i*K+k)+2]=length;}}g.attributes.wrapUV.needsUpdate=true;}
   g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true}}
 const sleeve=mm.sleeve&&(await import(mm.sleeve.loops?"./ultimaker/um3.mjs":"./sleeve.mjs")).headSleeve(THREE,S,everything,G,arr,mm.sleeve), taped=mm.tape&&(await import("./tape.mjs")).harness(THREE,cables,S,everything,mm.tape);
 const wrap=OWN?.wraps?.(THREE,S,everything,cables)||(mm.wrap&&(await import("./spiral.mjs")).spiral(THREE,cables,mm.wrap));      // spiral wrap round a bundle that bends
@@ -278,7 +278,7 @@ const hand=Object.fromEntries(Object.keys(AX).map(a=>[a,AX[a].start||0])), rowsO
 let narrowText=""; const NARROW=MODEL&&mm.narrow&&await import("./narrow.mjs");
 for(const a of rowsOf){const [lo,hi]=span(a), o=el(`<div class="axis"><b title="${esc(AX[a].label||"")}">${a.toUpperCase()}</b>${MODEL?`<input type="range" min="${lo.toFixed(1)}" max="${hi.toFixed(1)}" step="0.1" value="${hand[a]}" aria-label="${esc(AX[a].label||a.toUpperCase())} position">`:'<div class="rail"><i></i></div>'}<span class="num"></span></div>`); $("#axes div").append(o); X[a]={o,slider:o.querySelector("input"),i:o.querySelector(".rail i"),n:o.querySelector("span"),lo,hi}; if(MODEL) X[a].slider.oninput=e=>{hand[a]=+e.target.value; for(const k of mm.put_away||[]) if(vis[k]!==false) showing(k,false); if(NARROW) narrowText=NARROW.narrow(mm.narrow,a,hand,AX[mm.narrow.axis].start,X); if(delta){delta.limit(hand,a); for(const k of XYZ) X[k].slider.value=hand[k]} dirty=true}}
 if(MODEL) extension?.panel(AX,X,hand,()=>{dirty=true},q);
-if(MODEL&&mm.panels) (await import("./panels.mjs")).panels(THREE,mm.panels,moving,$("#axes div"),()=>{dirty=true});
+if(MODEL&&mm.panels?.[0]?.by) (await import("./panels.mjs")).panels(THREE,mm.panels,moving,$("#axes div"),()=>{dirty=true});
 if(!MODEL&&!multi){const o=el(`<div class="axis"><b>E</b><span class="dim">Filament pushed</span><span class="num"></span></div>`); $("#axes div").append(o); X.e={o,n:o.querySelector(".num")}}
 if(MODEL){for(const h of document.querySelectorAll("#axes h2,#fans h2")) h.className=""; $("#axes h2").textContent="Move it"; $("#switches").hidden=$("#heaters").hidden=true; $("#phase").hidden=true; $("#fans h2").textContent="Fans, press to switch"}
 if(!multi&&!Object.keys(H).length) $("#heaters").hidden=true; if(!Object.keys(F).length) $("#fans").hidden=true;

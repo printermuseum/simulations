@@ -17,6 +17,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python3 make/generate.py --check
+      - run: python3 -m compileall -q make tools tests
       - uses: actions/setup-node@v4
         with:
           node-version: 22

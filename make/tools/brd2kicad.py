@@ -69,7 +69,7 @@ def convert(old, output):
                 elif s.startswith('Po '): p=s.split(' ')
                 elif s.startswith('De '): d=s.split(' ')
             ju=' (justify'+(' left' if 'L' in d[5:] else ' right' if 'R' in d[5:] else '')+(' mirror' if d[2]=='0' else '')+')'; ju='' if ju==' (justify)' else ju
-            body.append(f'  (gr_text {q(chr(92).join(te) if 0 else "\\n".join(te)) if len(te)<2 else q(" ".join(te))} (at {F(p[1])} {F(p[2])} {F(float(p[6] if len(p)>6 else 0)/10)}) (layer {LY[int(d[1])]}) (effects (font (size {F(p[3])} {F(p[4])}) (thickness {F(p[5])})){ju}))')
+            body.append(f'  (gr_text {q(" ".join(te))} (at {F(p[1])} {F(p[2])} {F(float(p[6] if len(p)>6 else 0)/10)}) (layer {LY[int(d[1])]}) (effects (font (size {F(p[3])} {F(p[4])}) (thickness {F(p[5])})){ju}))')
         elif s=='$TRACK':
             while (s:=nxt())!='$EndTRACK':
                 p=s.split(' '); d=nxt().split(' '); lay=int(d[1]); net=d[3]
