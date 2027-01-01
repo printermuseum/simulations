@@ -1,6 +1,6 @@
 # Stage 4: motion
 
-Give each axis its real joint: a slider per axis, turning motor shafts, pulleys, idlers and screws, tied at the true ratio (a 20 tooth GT2 pulley is 40 mm a turn; a screw's own lead). CoreXY: one helper per motor carries the sum of X and Y. Save with every joint at 0.
+Give each axis its real joint: a slider per axis, turning motor shafts, pulleys, idlers and screws, tied at the true ratio (a 20 tooth GT2 pulley is 40 mm a turn; a screw's own lead). CoreXY: one helper per motor carries the sum of X and Y. Save with every joint at 0. Record each drive ratio as teeth or measured pitch diameters (screws: lead); compare those measurements with the modeled parts, then compare the resulting ratio with the joint. A typed ratio checked against itself is no proof.
 **A belt** is one part, a plain band whose clamped ends ride with the carriage or the bed. The viewer draws the teeth and lets the rest run round the pulleys (`machine.belts` in ADDING.md), so draw it that way now.
 Work out each limit from the faces that meet and set it. Compare with the published build volume and explain any difference.
 

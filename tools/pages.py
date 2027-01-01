@@ -8,6 +8,9 @@ pages.py --collection DIR --out SITE: the other layout, one folder per printer (
 The pictures, card.jpg, come from tools/cards.mjs."""
 import hashlib,html,json,re,shutil,sys
 from pathlib import Path
+if "--collection" not in sys.argv and ("--stamp" in sys.argv or len([a for a in sys.argv[1:] if not a.startswith("--")])>=2):
+    import os
+    os.execv(sys.executable,[sys.executable,str(Path(__file__).with_name("brand_pages.py")),*sys.argv[1:]])
 def arg(n): return Path(sys.argv[sys.argv.index(n)+1]).resolve() if n in sys.argv else None
 TOOL=Path(__file__).resolve().parent.parent; SRC=arg("--collection"); R=arg("--out") if SRC else TOOL; stale=[]; A,Z="<!--card-->","<!--/card-->"
 C=json.loads((TOOL/"collection.json").read_text()) if (TOOL/"collection.json").exists() else {}
@@ -22,19 +25,28 @@ def card(title,about,url,pic):
     return A+"".join(f'<meta {k}="{n}" content="{e(c)}">' for k,n,c in m)+f'<link rel="canonical" href="{SITE+url}">'+Z
 def put(path,text):
     f=R/path
-    f.parent.mkdir(parents=True,exist_ok=True)
+    if "--check" not in sys.argv: f.parent.mkdir(parents=True,exist_ok=True)
     if f.exists() and f.read_text()==text: return
     stale.append(path)
     if "--check" not in sys.argv: f.write_text(text)
 def collection():
     L=C["layout"]; found=sorted(SRC.glob(L["printer"].replace("{brand}","*").replace("{machine}","*")+"/"+L["simulation"]))
-    R.mkdir(parents=True,exist_ok=True); shutil.copytree(TOOL/"view",R/"view",dirs_exist_ok=True); listed=[]
-    if (TOOL/"card.jpg").exists() and not (R/"card.jpg").exists(): shutil.copy(TOOL/"card.jpg",R/"card.jpg")
+    def copytree(source,target):
+        if "--check" not in sys.argv:
+            shutil.copytree(source,target,dirs_exist_ok=True); return
+        for f in source.rglob("*"):
+            if f.is_file():
+                if source==TOOL/"view" and f.relative_to(source).as_posix()=="index.html": continue
+                to=target/f.relative_to(source)
+                if not to.exists() or to.read_bytes()!=f.read_bytes(): stale.append(str(to.relative_to(R)))
+    if "--check" not in sys.argv: R.mkdir(parents=True,exist_ok=True)
+    copytree(TOOL/"view",R/"view"); listed=[]
+    if "--check" not in sys.argv and (TOOL/"card.jpg").exists() and not (R/"card.jpg").exists(): shutil.copy(TOOL/"card.jpg",R/"card.jpg")
     for d in found:
         if not (d/"motion.json").exists(): continue
         at=d.relative_to(SRC).as_posix(); here=d.parent.relative_to(SRC).as_posix(); m=json.loads((d/"motion.json").read_text())["machine"]
         if not re.fullmatch(r"[\w.-]+(/[\w.-]+)*",at): sys.exit(f"{at}: folder names may hold letters, digits, . _ and -")
-        shutil.copytree(d,R/at,dirs_exist_ok=True); title=m.get("title",d.parent.name); about=m.get("about") or f"{title}: move it by hand"
+        copytree(d,R/at); title=m.get("title",d.parent.name); about=m.get("about") or f"{title}: move it by hand"
         listed.append({"k":"model","n":here,"q":f"at={at}","out":f"{here}/card.jpg","t":title,"l":[about]})
         for p in sorted((d/L["prints"]).glob("*/sim.json")):
             n=p.parent.name; j=json.loads(p.read_text())

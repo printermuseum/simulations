@@ -36,6 +36,8 @@ def main():
         elif c["command"] == "inspect.interference":
             left = [dict(a=x, b=y) for x, y in design.get("unchecked", [])]; answers[-1] = dict(interferences=[dict(a=x, b=y, volume_mm3=v) for x, y, v in design.get("exact", [])], unchecked=left, pairs_not_checked=len(left))
         elif c["command"] == "file.export":
+            if set(p.get("bodies",design["parts"])) & set(design.get("fail_export",[])):
+                sys.exit("planted unmeshable body")
             out = []
             for name, d in design["parts"].items():
                 M = np.eye(4); t = np.radians(q.get(str(d.get("turn")), 0)); M[:2, :2] = [[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]]

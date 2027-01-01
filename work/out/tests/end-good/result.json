@@ -1,0 +1,19 @@
+{
+  "model": "test.sc",
+  "coverage": {
+    "routes": 1,
+    "boards": 0,
+    "wire_pieces": 1,
+    "pipe_pieces": 0,
+    "step_parts": 0,
+    "cached_parts": 0,
+    "skipped": {},
+    "missing": {},
+    "visible_guides": 0,
+    "live_cables": [
+      "Motor lead"
+    ]
+  },
+  "findings": [],
+  "allowed": []
+}

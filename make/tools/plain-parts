@@ -13,7 +13,7 @@ import kit_python
 import numpy as np
 NEVER=r"(?i)usb|\bu?sd\b|micro ?sd|card slot|socket|\bjack\b|connector|header|receptacle|switch(?!.*button)|\bmotor\b(?!.*(lead|wire))|\bfan\b(?!.*(lead|wire|screw|nut))|bearing(?!.*(screw|nut|block))"
 CABLE=r"(?i)breakout|splice|junction|harness|bundle|\bloom\b|\btrunk\b|\bboot\b|cable|(?<!transformer )\bcore\b"      # wires never run into a block: a branch is a tie, tape or heat shrink round the wires themselves
-a=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("glb"); a.add_argument("--min",type=float,default=3); a.add_argument("--allow",default="(?!)"); a.add_argument("--want",default=""); o=a.parse_args()
+a=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("glb"); a.add_argument("--min",type=float,default=3); a.add_argument("--allow",default="(?!)"); a.add_argument("--want",default=""); a.add_argument("--evidence",type=str); o=a.parse_args()
 import gzip
 from pathlib import Path
 b=Path(o.glb).read_bytes(); b=gzip.decompress(b) if b[:2]==b"\x1f\x8b" else b; n=struct.unpack("<I",b[12:16])[0]; G=json.loads(b[20:20+n]); B=b[28+n:]; T={5126:np.float32,5125:np.uint32,5123:np.uint16,5121:np.uint8}; K={"SCALAR":1,"VEC3":3}
@@ -47,12 +47,11 @@ def plain(V,F,k):
     return None,L
 def fastener(name):
     label = re.sub(r"[_-]", " ", name.lower())
-    if re.search(r"\bnuts?\b|nut$", label):
-        return "nut"
     if re.search(r"\b(?:lead|ball|feed|power) ?screw\b|\bscrew (?:terminal|mount|hole|boss|cover|cap)\b|\bu ?bolt\b", label):
         return None
-    if re.search(r"\b(?:screw|bolt)s?\b|screw$|bolt$", label):
-        return "screw"
+    for word in re.findall(r"[a-z]+",label):
+        if word in {"screw", "screws", "bolt", "bolts"}: return "screw"
+        if word in {"nut", "nuts"}: return "nut"
 
 
 def heights(triangles, points):
@@ -81,7 +80,11 @@ def hardware(vertices, faces, part):
     if not len(weights):
         return "invalid fastener"
     _, axes = np.linalg.eigh(np.cov(v.T))
-    candidates = np.vstack((axes.T, normals[weights.argsort()[-24:]]))
+    # A cap split into hundreds of small triangles still has its full area.
+    grouped, inv = np.unique(np.round(normals,5),axis=0,return_inverse=True)
+    areas = np.bincount(inv,weights=weights)
+    candidates = np.vstack((axes.T, grouped[areas.argsort()[-24:]]))
+    candidates /= np.linalg.norm(candidates,axis=1)[:,None]
     dots = np.abs(normals @ candidates.T)
     scores = weights @ ((dots < .001) | (dots > .999999))
     angle = np.arange(24)*np.pi/12
@@ -122,6 +125,11 @@ def hardware(vertices, faces, part):
 
 
 k0=1000 if max((scale(i) for i,N in enumerate(G["nodes"]) if "mesh" in N),default=1)>=.5 and max(max(c["max"]) for c in G["accessors"] if c.get("type")=="VEC3" and "max" in c)<5 else 1
+evidence={}
+if o.evidence:
+    import csv
+    with open(o.evidence,newline="") as stream:
+        evidence={r["name"]:r["kind"] for r in csv.DictReader(stream)}
 hardware_results = {}
 memo={}; tris={}; bad=[]; ask=[]; total=0
 for i,N in enumerate(G["nodes"]):
@@ -130,7 +138,10 @@ for i,N in enumerate(G["nodes"]):
     if not re.search(o.want,nm): continue
     total+=1; m=N["mesh"]
     last=re.sub(r"( \(\d+\))+$","",N.get("name") or nm.split("/")[-1])
-    part = fastener(last)
+    declared=evidence.get(last) or evidence.get(nm) or next((evidence[name] for name in sorted(evidence,key=len,reverse=True) if nm.endswith("/"+name)),None)
+    part = declared if declared in {"screw","nut"} else (None if declared else fastener(last))
+    if o.evidence and not declared:
+        bad.append((last,"missing parts.csv kind",0))
     if m not in memo or (part and (m, part) not in hardware_results):
         V,F,at=[],[],0
         for q in G["meshes"][m]["primitives"]:
@@ -153,9 +164,10 @@ for i,N in enumerate(G["nodes"]):
             bad.append((last, fault, L))
         continue
     if re.search(r"(?i)\bpins?\b",last) and L<16: continue      # a square pin is a square pin
-    if not kind and re.search(NEVER,last) and tris[m]<60: kind=f"block with a cut or two ({tris[m]} triangles)"      # a box with a pocket is still a block
+    never=re.search(NEVER,last) and declared not in {"custom","stock","wire"}
+    if not kind and never and tris[m]<60: kind=f"block with a cut or two ({tris[m]} triangles)"      # a box with a pocket is still a block
     if not kind or L<o.min: continue
-    if re.search(NEVER,last) or (kind=="box" and re.search(CABLE,last)): bad.append((last,kind,L))
+    if never or (kind=="box" and re.search(CABLE,last) and declared not in {"custom","stock"}): bad.append((last,kind,L))
     elif not re.search(o.allow,nm): ask.append((last,kind,L))
 import collections
 def out(t,X):

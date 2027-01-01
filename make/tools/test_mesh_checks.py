@@ -82,6 +82,13 @@ class MeshChecks(unittest.TestCase):
         (self.d / "r.csv").write_text('pair,max_mm3,reason,proof\nPlate \\| Post,,measured in another program,proof.txt\n')
         self.assertEqual(self.overlap("--reasons", self.d / "r.csv", parts=parts, unchecked=[["Post", "Plate"]])[0], 0)
 
+    def test_cold_87_failed_batch_isolates_one_body(self):
+        parts={"Good A":{"box":[[10,10,10],[0,0,0]]},"Good B":{"box":[[10,10,10],[50,0,0]]},"Broken":{"box":[[10,10,10],[90,0,0]]}}
+        rc,out=self.overlap(parts=parts,fail_export=["Broken"])
+        self.assertEqual(rc,1,out)
+        self.assertIn("SolidCraft has 1 of it, the export 0",out)
+        self.assertNotRegex(out,r"OPEN.*Good [AB]")
+
     def test_overlap_reasons(self):
         save(self.d / "m.glb", {"Plate": box((40, 40, 4), (0, 0, 0)), "Screw": rod(2, 10, (5, 0, 0)), "Nut": box((8, 8, 3), (5, 0, 3))})
         r = self.d / "r.csv"
@@ -220,6 +227,73 @@ class MeshChecks(unittest.TestCase):
         rc, out = tool("sweep", self.machine(shelf, cables=[cable(5)]))
         self.assertEqual(rc, 1, out)
         self.assertRegex(out, r"COLLISION.*Bracket \| Loom")
+
+    def test_cold_70_cable_surface_and_cable_against_cable(self):
+        ticks=[-40,0,40]
+        def cable(name,ys):
+            return dict(name=name,by="x",slide=[],radius=2,at=ticks,
+                        lines=[[[0,y,40],[10,y,40],[20,y,40]] for y in ys])
+        first=cable("Loom A",[30,30,30])
+        second=cable("Loom B",[37.2,35.5,33.8])
+        rc,out=tool("sweep",self.machine(cables=[first,second]))
+        self.assertEqual(rc,1,out);self.assertRegex(out,r"COLLISION.*Loom A \| Loom B")
+        second=cable("Loom B",[37.2,37.2,37.2])
+        rc,out=tool("sweep",self.machine(cables=[first,second]))
+        self.assertEqual(rc,0,out)
+
+    def test_cold_77_82_joint_interior_and_stop_plane(self):
+        # Old axis lines and corners never place x=3,y=4,z=2 together.
+        # The second block can be reached only on the x stop plane.
+        def model(block):
+            bodies={"Head":box((.2,.2,.2),(0,0,0)),"Block":block}
+            node=save(self.d/"model.glb.gz",bodies)
+            axes={a:dict(dir=d,limits=[0,6],deg_per_mm=1) for a,d in zip("xyz",np.eye(3).tolist())}
+            motion=dict(machine=dict(axes=axes),parts=[dict(n=node[n],name=n,m=np.eye(4).ravel().tolist(),slide=list("xyz") if n=="Head" else []) for n in bodies])
+            (self.d/"motion.json").write_text(json.dumps(motion))
+            (self.d/"limit.txt").write_text("Independent contact measurement at each limit, fixture only")
+            (self.d/"reasons.csv").write_text("pair,max_mm3,reason,proof\n"+"".join(f"limit {a} {e} \\| limit,,fixture limits measured independently,limit.txt\n" for a in "xyz" for e in ("min","max")))
+            return tool("sweep",self.d,"--reasons",self.d/"reasons.csv")
+        rc,out=model(box((.1,.1,.1),(30,30,30)));self.assertEqual(rc,0,out)
+        for centre in ((3,4,2),(6,4,2)):
+            rc,out=model(box((.1,.1,.1),centre))
+            self.assertEqual(rc,1,out);self.assertIn("COLLISION",out)
+
+    def test_cold_69_inventory_kind_finds_unnamed_screw(self):
+        disc=rod(3,1.6,(0,0,0));cut=disc.difference(rod(1.5,1,(0,0,.8)),engine="manifold")
+        inventory=self.d/"parts.csv";inventory.write_text("name,kind\nBody84,screw\n")
+        save(self.d/"m.glb",{"Body84":disc})
+        # The old name-only classifier lets this fault through an allowance.
+        self.assertEqual(tool("plain-parts",self.d/"m.glb","--allow","Body84")[0],0)
+        rc,out=tool("plain-parts",self.d/"m.glb","--allow","Body84","--evidence",inventory)
+        self.assertEqual(rc,1,out);self.assertIn("without drive recess",out)
+        save(self.d/"m.glb",{"Body84":cut})
+        rc,out=tool("plain-parts",self.d/"m.glb","--allow","Body84","--evidence",inventory)
+        self.assertEqual(rc,0,out)
+
+    def test_cold_71_subthreshold_limit_penetration(self):
+        self.machine(limits=(-40,40.16))
+        rc,out=tool("sweep",self.d)
+        self.assertEqual(rc,1,out);self.assertIn("PENETRATES at the limit",out)
+
+    def test_cold_68_contact_allowance_has_a_ceiling(self):
+        import meshlib
+        r=self.d/"reasons.csv"
+        r.write_text("pair,max_mm3,reason,proof\nRibbon A \\| Ribbon B,2,folded together at the connector,\n")
+        reasons=meshlib.Reasons(r)
+        self.assertTrue(reasons.find("Ribbon A","Ribbon B",1))
+        self.assertIsNone(reasons.find("Ribbon A","Ribbon B",300))
+
+    def test_cold_75_real_nut_and_solid_nut(self):
+        # A screw's location may include the word nut; it is still a screw.
+        nut=trimesh.creation.annulus(r_min=1,r_max=3,height=2,sections=6)
+        solid=rod(3,2,(0,0,0))
+        for mesh,want in ((nut,0),(solid,1)):
+            save(self.d/"m.glb",{"Nut M3":mesh})
+            rc,out=tool("plain-parts",self.d/"m.glb")
+            self.assertEqual(rc,want,out)
+        save(self.d/"m.glb",{"Screw M3x12 Z nut left 1":solid})
+        rc,out=tool("plain-parts",self.d/"m.glb")
+        self.assertEqual(rc,1,out);self.assertIn("screw without drive recess",out)
 
     # ---- publish-sc
     def test_publish_sc(self):

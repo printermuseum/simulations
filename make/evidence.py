@@ -11,11 +11,25 @@ NO_NUMBER = "not published"     # the maker names no supplier and the part carri
 WHOLE = {"bought", "plug", "soft", "board", "stock"}     # one row for the whole part, whatever bodies it has inside
 
 
+
+def unknown(value):
+    return value.strip().lower() in UNKNOWN or bool(re.search(r"(?i)\bunknown\b|not (?:known|published)|none published", value))
+
+
+def stated(row):
+    """A missing fact needs four actual search citations and independent review."""
+    searches = row.get("searched", "").lower()
+    if any(unknown(v.strip()) for item in searches.split(";") if ":" in item for v in [item.split(":",1)[1]]): return False
+    return all(re.search(r"\b"+place+r"\s*:\s*[^;]+", searches)
+               for place in ("guide", "photos", "files", "shop")) and bool(CITATION.search(row.get("proof", ""))) and row.get("reviewed", "").lower() == "yes"
+
 def table(path, template):
     header = (Path(__file__).parent / "template" / template).read_text().strip().split(",")
+    optional={"searched", "reviewed", "seen", "leaves", "assembly"}
+    header=[h for h in header if h not in optional]
     with path.open(newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != header:
+        if reader.fieldnames is None or reader.fieldnames[:len(header)] != header or len(set(reader.fieldnames)) != len(reader.fieldnames) or set(reader.fieldnames[len(header):]) - {"searched", "reviewed", "seen", "leaves", "assembly"}:
             raise ValueError(f"use the {template} template header")
         rows = []
         for line, row in enumerate(reader, 2):
@@ -32,6 +46,7 @@ def clean(name):
 def instances(nodes, rows):
     """The names to count in a mesh. The bodies inside a bought part (a motor's own screws) count as that one part: they are
     found by its name on an assembly level above them, or as PLACE/BODY in a published model."""
+    declared={r["name"] for r in rows}
     whole = {r["name"] for r in rows if r["kind"] in WHOLE}
     up = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
     out, seen, inside = [], set(), {}
@@ -45,10 +60,13 @@ def instances(nodes, rows):
             j = up.get(j)
         place, _, body = name.partition("/")
         if top is not None:
+            qualified=clean(nodes[top]["name"])+"/"+name
+            if qualified in declared: out.append(qualified)
             if top not in seen:
                 seen.add(top)
                 out.append(clean(nodes[top]["name"]))
         elif body and place in whole:
+            if name in declared: out.append(name)
             inside.setdefault(place, Counter())[body] += 1
         else:
             out.append(name)
@@ -63,6 +81,7 @@ def wire_faults(parts, ends):
     if not expected:
         yield "no installed wires in parts.csv"
     seen = Counter()
+    stated_ends, assumptions = [], []
     for row in ends:
         wire, end = row["wire"], row["end"]
         seen[wire, end] += 1
@@ -70,20 +89,37 @@ def wire_faults(parts, ends):
         if wire not in expected or end not in ("A", "B"):
             yield f"{label}: unknown wire or end"
         for field in ("termination", "colour", "mate", "proof"):
-            if row[field].lower() in UNKNOWN:
+            if unknown(row[field]) and not (field in {"mpn", "termination"} and stated(row)):
                 yield f"{label}: missing {field}"
         if not CITATION.search(row["proof"]):
             yield f"{label}: cite a guide step or photo"
+        if row.get("seen", "").lower() != "yes":
+            if not row.get("seen", "").lower().startswith("taken from "):
+                yield f"{label}: seen must say yes or taken from PART"
+            else:
+                assumptions.append(label)
+                print(f"ASSUMED {label}: {row['seen']}")
+        if unknown(row.get("leaves", "")):
+            yield f"{label}: give the direction leads leave, as seen in the photo"
         colours = [c.strip().lower() for c in row["wires"].split("|")]
         if str(len(colours)) != row["positions"] or UNKNOWN.intersection(colours) or set(colours) == {"unused"}:
             yield f"{label}: give one wire colour or 'unused' per position"
         mate = row["mate"] if row["mate"] in inventory else row["mate"].split("/")[0]      # PART or PART/TERMINAL
-        if mate not in inventory or inventory[mate] == "wire":
+        if mate not in inventory or (inventory[mate] == "wire" and row["termination"].lower() not in {"into sleeve", "into loom"}):
             yield f"{label}: missing mating part"
         part = row["part"]
-        if row["termination"].lower() not in {"bare tinned", "bare stripped"}:
+        termination = row["termination"].lower()
+        if unknown(termination):
+            if not stated(row):
+                yield f"{label}: stated unknown needs all four searches and second-reader confirmation"
+            else:
+                stated_ends.append(label)
+                print(f"STATED UNKNOWN {label}: {row['searched']}")
+        elif termination not in {"bare tinned", "bare stripped", "molded", "moulded", "soldered", "into sleeve", "into loom"}:
             if inventory.get(part) != "plug" or part == mate:
                 yield f"{label}: identify the actual wire-side library part"
+    if stated_ends: print(f"STATED UNKNOWN: {len(stated_ends)} wire ends")
+    if assumptions: print(f"ASSUMED: {len(assumptions)} wire ends taken from other parts")
     for name in sorted(expected):
         for end in ("A", "B"):
             if seen[name, end] != 1:
@@ -121,18 +157,22 @@ def audit(path, nodes=None, ends=None):
             required += " mpn match method"
             if row["method"] == "datasheet":
                 required += " no3d"
-            elif row["method"] == "photo" and row["mpn"] == NO_NUMBER:
+            elif row["method"] == "photo" and unknown(row["mpn"]):
                 pass
             elif row["method"] != "maker3d":
                 yield f"{label}: need maker3d or documented datasheet fallback"
-            if row["mpn"] == NO_NUMBER:
+            if unknown(row["mpn"]):
                 required += " photo assumed"
                 review.append(name)
+                if not stated(row):
+                    yield f"{label}: stated unknown needs searched (guide: ...; photos: ...; files: ...; shop: ...) and reviewed yes"
+                else:
+                    print(f"STATED UNKNOWN {name}: {row['searched']}")
                 if not CITATION.search(row["match"]):
                     yield f"{label}: say in match where the number was looked for: guide step, photo of the marking side, parts list"
-            elif row["mpn"] and library.setdefault(row["mpn"], key) != key:
+            elif not unknown(row["mpn"]) and library.setdefault(row["mpn"], key) != key:
                 yield f"{label}: multiple library keys for this MPN"
-            elif key and keys.setdefault(key, row["mpn"]) != row["mpn"]:
+            elif not unknown(row["mpn"]) and key and keys.setdefault(key, row["mpn"]) != row["mpn"]:
                 yield f"{label}: different MPNs share this library key"
         if kind == "stock":
             required += " size match photo"
@@ -157,10 +197,10 @@ def audit(path, nodes=None, ends=None):
                 if not CITATION.search(row["proof"]):
                     yield f"{label}: cite this screw's guide step or photo"
                 required += " size head drive"
-                if row["installed"] != "1":
+                if row["installed"] != "1" and not (row.get("assembly") and any(r["name"] == row["assembly"] and r["kind"] == "bought" and r["library"] == key and r["installed"] == row["installed"] for r in rows)):
                     yield f"{label}: one location per screw"
         for field in required.split():
-            if row[field].lower() in UNKNOWN:
+            if unknown(row[field]) and not (field in {"mpn", "termination"} and stated(row)):
                 yield f"{label}: missing {field}"
         if row["assumed"]:
             print(f"REVIEW {name}: {row['assumed']}")

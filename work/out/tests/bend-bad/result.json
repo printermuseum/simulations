@@ -1,0 +1,29 @@
+{
+  "model": "test.sc",
+  "coverage": {
+    "routes": 0,
+    "boards": 0,
+    "wire_pieces": 2,
+    "pipe_pieces": 0,
+    "step_parts": 0,
+    "cached_parts": 0,
+    "skipped": {},
+    "missing": {},
+    "visible_guides": 0,
+    "live_cables": []
+  },
+  "findings": [
+    {
+      "kind": "bend",
+      "part": "Wire 2",
+      "mm": [
+        20.0,
+        0.0,
+        0.0
+      ],
+      "problem": "abrupt corner without a bend",
+      "picture": "work/out/tests/bend-bad/001-bend.png"
+    }
+  ],
+  "allowed": []
+}

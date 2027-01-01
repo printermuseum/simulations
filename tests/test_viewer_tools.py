@@ -113,6 +113,14 @@ class ViewerTools(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("no part moves with y", out)
 
+    def test_motion_rule_that_differs_from_CAD_is_refused(self):
+        m=copy.deepcopy(MACHINE);del m["wires"]
+        m["rides"]={"Head":["x"]}  # its real Z movement would be lost
+        rc,out=self.model(m,cables=False)
+        self.assertNotEqual(rc,0,out)
+        self.assertIn("motion differs from CAD",out)
+        self.assertFalse((self.d/"out/model.glb.gz").exists())
+
     def test_leads_end_in_a_loom_and_a_named_terminal(self):
         d = copy.deepcopy(DESIGN)
         # a lead from the loom's mouth to one lug of a switch: 2 x 2 mm square bars will do for boxes, so the lead is a round tube
