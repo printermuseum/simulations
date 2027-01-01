@@ -118,6 +118,7 @@ the site. The worker compiles instructions into JavaScript functions.
   transforming them. Other models keep their original encoding.
 - `ride_groups` maps name patterns to axis lists for sets of wires. An exact
   `rides` entry wins. A redraw in CAD need not have a moving node transform.
+  A part whose placement the CAD does move must follow its rule, or the build stops.
 - List hollow live cables by name under `wires.hollow` to test their end rims
   against adjoining sleeves. Include inner strands among the possible contacts
   for incoming leads.

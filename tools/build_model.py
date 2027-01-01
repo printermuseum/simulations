@@ -80,7 +80,7 @@ for k,(i,W0) in H.items():
     if button: r["button"]=SW.index(button)
     drawn=k in M.get("belongs_to_z",[])                  # redrawn by the CAD at each pose, not moved (a belt)
     if drawn: r["slide"]=["z"]
-    if rides is not None: r["slide"]=list(rides); drawn=True
+    if rides is not None: r["slide"]=list(rides)
     for a,v,w in poses:
         if k not in w or rides is not None: continue
         d=w[k][1]@np.linalg.inv(W0); t=not np.allclose(d[:3,:3],np.eye(3),atol=1e-5)
@@ -100,6 +100,7 @@ for k,(i,W0) in H.items():
     r["path"]=path; parts.append(r); count["+".join(r["slide"])+("/spin "+r["spin"]["by"] if "spin" in r else "")]+=1
     for a,v,w in poses:                                  # this rule against the CAD's own place at every pose
         if k not in w or lever or button or drawn or a not in M["axes"]: continue
+        if rides is not None and np.allclose(w[k][1],W0,atol=1e-5): continue     # redrawn in place by the CAD, its placement says nothing; one the CAD does move must follow its rule
         s=r.get("spin"); n8=s and (s["rate"] if s["by"]==a else s.get("also",{}).get(a)); T=spun(s,v*n8) if n8 else np.eye(4)
         if a in r["slide"]: T=moved(a,v)@T
         q=np.abs((T@W0-w[k][1])@np.array([[0,5,0,0],[0,0,5,0],[0,0,0,5],[1,1,1,1]]))[:3].max(); worst=max(worst,q)     # its own zero point and 5 mm out along each side
