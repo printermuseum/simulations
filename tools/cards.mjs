@@ -1,12 +1,25 @@
 // node cards.mjs http://localhost:8000 [NAME ...]    the 1200 x 630 pictures that links show: card.jpg for the site, each simulation and each model. Needs PW and CHROME, as shoot.mjs does. Then run pages.py
+import {resolve,extname,sep} from "node:path";
 import {createRequire} from "module"; import {readFileSync,existsSync} from "fs"; import {dirname,join} from "path"; import {fileURLToPath} from "url"; const {chromium}=createRequire(process.env.PW+"/")("playwright-core");
 // ROOT=DIR for a site that pages.py --collection built: its pages.json lists the pages
-const args=process.argv.slice(2), brand=args.length>1&&/^https?:/.test(args[1]), root=brand?args.shift():process.env.ROOT||join(dirname(fileURLToPath(import.meta.url)),".."), [site,...only]=args, listed=existsSync(join(root,"pages.json"))&&JSON.parse(readFileSync(join(root,"pages.json"))), J=listed?{simulations:[],models:[]}:JSON.parse(readFileSync(join(root,"simulations.json")));
+const args=process.argv.slice(2), brand=args.length>1&&/^https?:/.test(args[1]), root=brand?args.shift():process.env.SHOOT_ROOT||process.env.ROOT||join(dirname(fileURLToPath(import.meta.url)),".."), [site,...only]=args, listed=existsSync(join(root,"pages.json"))&&JSON.parse(readFileSync(join(root,"pages.json"))), J=listed?{simulations:[],models:[]}:JSON.parse(readFileSync(join(root,"simulations.json")));
 const jobs=[...J.simulations.map(s=>({k:"sim",n:s.sim,out:`sims/${s.sim}/card.jpg`,t:s.card||s.title,l:[`${s.firmware} on ${s.board}`,s.length],at:s.card_at??3994,covers:s.covers})),...J.models.map(m=>({k:"model",n:m.model,out:`models/${m.model}/card.jpg`,t:m.title,l:[m.about],covers:m.covers})),...(J.guides||[]).filter(g=>J.models.some(m=>m.model===g.build)).map(g=>({k:"model",n:g.build,n0:"guide-"+g.build,out:`guides/${g.build}/card.jpg`,t:g.title,l:[g.about],covers:true}))];
 if(listed) jobs.push(...listed);
 jobs.unshift({...jobs[0],out:"card.jpg",t:"Printer simulations",l:["3D printers in their own CAD,","moved by their real firmware"],n0:"site",dark:true});
 const b=await chromium.launch({executablePath:process.env.CHROME||undefined,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 for(const j of jobs){if(only.length&&!only.includes(j.n0||j.n)) continue; const p=await b.newPage({viewport:{width:1200,height:630}}); p.on("pageerror",e=>console.log("ERROR",e.message)); await p.addInitScript("window.hold=1");
+
+if(process.env.SHOOT_ROOT) {
+  const root=resolve(process.env.SHOOT_ROOT)+sep;
+  await p.route("**/*",route=>{
+    const u=new URL(route.request().url());
+    const path=resolve(root,"."+u.pathname+(u.pathname.endsWith("/")?"index.html":""));
+    if(u.origin!=="https://viewer.invalid" || !path.startsWith(root)) return route.abort();
+    const type={".html":"text/html; charset=utf-8",".css":"text/css",".js":"text/javascript",
+                ".json":"application/json",".gz":"application/octet-stream"}[extname(path)];
+    return route.fulfill({path,contentType:type});
+  });
+}
  await p.goto(`${site}/view/?${j.q||j.k+"="+j.n}&embed=1&theme=${j.dark?"dark":"light"}`); await p.waitForFunction("window.sim",null,{timeout:200000});
  await p.evaluate(j=>{const e=(t,css,s)=>{const n=document.createElement(t); n.style.cssText=css; n.textContent=s||""; return n}; document.querySelector("#bar").style.display="none"; document.querySelector("#badge").style.display="none"; for(const n of document.querySelectorAll(".panel")) n.style.display="none";
   const w=e("div","position:fixed;left:64px;top:0;bottom:0;width:500px;display:flex;flex-direction:column;justify-content:center;z-index:9"); w.append(e("div",`font-size:${j.t.length>22?58:68}px;font-weight:750;line-height:1.06;letter-spacing:-.025em;text-wrap:balance`,j.t)); const d=e("div","margin-top:22px;font-size:28px;line-height:1.35;color:var(--dim)"); for(const l of j.l) d.append(e("div","",l)); w.append(d,e("div","margin-top:30px;width:76px;height:7px;border-radius:4px;background:#e8792b")); document.body.append(w); dispatchEvent(new Event("resize"))},j);

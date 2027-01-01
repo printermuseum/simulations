@@ -47,7 +47,7 @@ def load(folder, plant):
     file = next((p for p in (d / "model.glb.gz", d / "model.glb.gz.refused") if p.exists()), None)
     if not file:
         raise ValueError(f"{d} has no model.glb.gz: run tools/build_model.py")
-    axes = {a: v for a, v in motion["machine"]["axes"].items() if "dir" in v and "limits" in v}
+    axes = {a: v for a, v in motion["machine"]["axes"].items() if "dir" in v and "limits" in v and (not motion["machine"].get("delta") or a in "xyz")}
     if not axes:
         raise ValueError("machine.json has no axis with a direction and limits")
     bodies = {b.node: b for b in ml.read(file)}
@@ -64,15 +64,26 @@ def load(folder, plant):
             r = np.linalg.norm(b.V - c - h[:, None] * u, axis=1).max() * np.sqrt(np.maximum(0, 1 - u * u))
             ends = c + np.outer([h.min(), h.max()], u)
             box = np.array([ends.min(0) - r, ends.max(0) + r])
-        parts.append(Part(p["name"], b.solid, box, [a for a in p["slide"] if a in axes], spin, b.why))
+        part=Part(p["name"], b.solid, box, [a for a in p["slide"] if a in axes], spin, b.why)
+        part.rule=p
+        belt=next((b for b in motion['machine'].get('belts',[]) if b['name']==p['name']),None)
+        if belt:
+            part.belt=belt;part.vertices=b.V;part.faces=b.F;part.axes.update(axes)
+            span=sum(abs(v) for v in axes.get(belt['axis'],{'limits':[0,0]})['limits'])
+            box[:]=[box[0]-span,box[1]+span]
+        if motion["machine"].get("delta") and (p.get("arm") is not None or p["slide"] or p.get("spin")): part.axes.update(("x","y","z"))
+        parts.append(part)
     for c in motion.get("cables", []):
-        L = np.asarray(c.get("lines2",c["lines"]),float).reshape(-1,3)
-        at = {a["by"] for a in c.get("grid",[c])} | ({c["by2"]} if "by2" in c else set()) | ({c["offsets"]["by"]} if "offsets" in c else set())
+        L = np.asarray(c.get("lines2",c.get("lines",[c.get("start"),c.get("end")])),float).reshape(-1,3)
+        if "bow" in c:
+            # The entire cut length bounds every possible bow, never just its end box.
+            L=np.array([L.min(0)-c["length"],L.max(0)+c["length"]])
+        at = set("xyz") if "bow" in c else {a["by"] for a in c.get("grid",[c])} | ({c["by2"]} if "by2" in c else set()) | ({c["offsets"]["by"]} if "offsets" in c else set())
         box = np.array([L.min(0) - c["radius"], L.max(0) + c["radius"]])
         if "offsets" in c:
             offsets=np.asarray(c["offsets"]["lines"],float).reshape(-1,3)
             box+=np.array([offsets.min(0),offsets.max(0)])
-        parts.append(Part(c["name"], None, box, [a for a in c["slide"] if a in axes], line=c, radius=c["radius"], at=at))
+        parts.append(Part(c["name"], None, box, [a for a in c.get("slide",[]) if a in axes], line=c, radius=c["radius"], at=at))
     if plant:
         import manifold3d as m3
         a = max(axes, key=lambda a: abs(np.subtract(*axes[a]["limits"])))
@@ -88,6 +99,7 @@ def load(folder, plant):
 
 
 def place(p, q, axes):
+    if getattr(p,"solver",None): return p.solver.matrix(p.rule,q)
     M = np.eye(4)
     if p.spin:
         t = np.radians(sum(r * q[a] for a, r in p.spin["rates"].items()))
@@ -101,6 +113,14 @@ def place(p, q, axes):
 
 
 def shape(p, q):
+    if getattr(p,'belt',None):
+        from delta_motion import viewer_belt
+        travel=p.solver.solve(q)['j'][p.belt['axis']] if getattr(p,'solver',None) else q[p.belt['axis']]
+        key=('belt',travel)
+        if key not in p.made:
+            if len(p.made)>128:p.made.clear()
+            vertices=viewer_belt(p.belt,p.vertices,travel);p.made[key]=ml.solid(vertices,p.faces)[0]
+        return p.made[key]
     if p.line is None:
         return p.solid
     key = tuple(q[a] for a in p.at)
@@ -111,7 +131,7 @@ def shape(p, q):
 
 
 class Sweep:
-    def __init__(self, axes, parts):
+    def __init__(self, axes, parts, machine=None):
         self.axes, self.parts, self.known, self.n = axes, parts, {}, 0
         self.shift = np.array([[np.array(axes[a]["dir"], float) * (a in p.slide) for a in axes] for p in parts])       # part, axis, xyz
         self.box = np.array([p.box for p in parts])
@@ -124,13 +144,21 @@ class Sweep:
             lo, hi = self.box[i+1:, 0] + e.min(2).sum(1), self.box[i+1:, 1] + e.max(2).sum(1)
             for j in np.nonzero((lo < self.box[i, 1] - 1e-6).all(1) & (hi > self.box[i, 0] + .01).all(1))[0] + i + 1:
                 a, b = parts[i], parts[j]
-                if (a.axes or b.axes) and (a.at or b.at or rule(a) != rule(b)):
+                if (a.axes or b.axes) and (a.at or b.at or getattr(a,"belt",None) or getattr(b,"belt",None) or rule(a) != rule(b)):
                     I.append(i), J.append(j)
+        self.delta=bool(machine and machine.get("delta"))
+        if self.delta:
+            from delta_motion import Delta
+            solver=Delta(machine)
+            for p in parts: p.solver=solver; p.rule=getattr(p,"rule",{"slide":[]})
+            pairs=[(i,j) for i in range(len(parts)) for j in range(i+1,len(parts)) if parts[i].axes or parts[j].axes]
+            I,J=zip(*pairs) if pairs else ([],[])
+            self.corner=np.array([list(itertools.product(*p.box.T)) for p in parts])
         self.I, self.J = np.array(I, int), np.array(J, int)
-        self.rel = [tuple(a for a in axes if (a in parts[i].slide) != (a in parts[j].slide) or any(p.spin or p.at for p in (parts[i], parts[j])) and a in parts[i].axes | parts[j].axes) for i, j in zip(I, J)]
+        self.rel = [tuple(a for a in axes if (a in parts[i].slide) != (a in parts[j].slide) or any(p.spin or p.at or getattr(p,"belt",None) for p in (parts[i], parts[j])) and a in parts[i].axes | parts[j].axes) for i, j in zip(I, J)]
 
     def volume(self, k, q):
-        key = (k, *(round(q[a], 4) for a in self.rel[k]))
+        key = (k, *(round(q[a], 4) for a in (self.axes if self.delta else self.rel[k])))
         if key not in self.known:
             if len(self.known)>=10000: self.known.clear()
             a, b = self.parts[self.I[k]], self.parts[self.J[k]]
@@ -149,6 +177,9 @@ class Sweep:
         """(pair, mm3 more than in the pose `base`) in this pose; mm3 None: cannot be read."""
         off = np.tensordot(self.shift, [q[a] for a in self.axes], (1, 0))
         lo, hi = self.box[:, 0] + off, self.box[:, 1] + off
+        if self.delta:
+            M=np.array([place(p,q,self.axes) for p in self.parts]); corners=np.einsum("pij,pkj->pki",M[:,:3,:3],self.corner)+M[:,None,:3,3]
+            lo,hi=corners.min(1),corners.max(1)
         for k in np.nonzero((lo[self.I] < hi[self.J] - 1e-6).all(1) & (hi[self.I] > lo[self.J] + .01).all(1))[0]:
             v = self.volume(k, q)
             if v is None:
@@ -167,13 +198,16 @@ def main():
     ap.add_argument("--reasons", type=Path)
     ap.add_argument("--step", type=float, default=1)
     ap.add_argument("--plant", action="store_true")
+    ap.add_argument("--part", help="K/N: one slice of the grid; incomplete slices never claim a pass")
+    ap.add_argument("--room", action="store_true", help="report poses excluded by delta tower limits and panels")
     ap.add_argument("--out", type=Path, help="every finding as JSON")
     o = ap.parse_args()
     if not 0 < o.step <= 1:
         ap.error("--step must be more than 0 and at most 1 mm")
     axes, parts = load(o.model, o.plant)
     reasons = ml.Reasons(o.reasons)
-    S, t0 = Sweep(axes, parts), time.time()
+    machine=json.loads((o.model/"motion.json").read_text())["machine"]
+    S, t0 = Sweep(axes, parts, machine), time.time()
     drawn = {a: 0. for a in axes}
     print(f"{len(parts)} parts, {sum(bool(p.axes) for p in parts)} move, {len(S.I)} pairs can meet; axes " + ", ".join(f"{a} {v['limits'][0]:g} to {v['limits'][1]:g}" for a, v in axes.items()), flush=True)
     found, unread, poses = {}, {}, 0
@@ -182,8 +216,35 @@ def main():
     # Visit joint combinations, including both stops, rather than only axis
     # lines and corners. Stream the grid; never keep millions of poses.
     ticks={a:np.unique(np.r_[np.arange(*v["limits"],o.step),v["limits"]]) for a,v in axes.items()}
-    for values in itertools.product(*(ticks[a] for a in axes)):
-        q=dict(zip(axes,map(float,values))); poses+=1
+    excluded={}; boundary_points=[]; slice_k,slice_n=map(int,o.part.split("/")) if o.part else (1,1)
+    if not 1<=slice_k<=slice_n: ap.error("--part needs 1 <= K <= N")
+    def room(q):
+        if not S.delta: return None
+        d=machine["delta"]
+        if q.get("x",0)**2+q.get("y",0)**2>d["radius"]**2+1e-9: return "outside bed disc"
+        solved=parts[0].solver.solve(q)
+        for tower in d["towers"]:
+            if "limits" in tower and not tower["limits"][0]<=solved["j"][tower["axis"]]<=tower["limits"][1]: return "tower "+tower["axis"]
+        walls=d.get("walls")
+        if walls:
+            import re
+            for a in parts:
+                if not re.search(walls[0],a.name): continue
+                for b in parts:
+                    if a is b or not re.search(walls[1],b.name): continue
+                    if a.solid is None or b.solid is None: raise ValueError("unreadable delta room wall")
+                    A=a.solid.transform(place(a,q,axes)[:3]); B=b.solid.transform(place(b,q,axes)[:3])
+                    if (A^B).volume()>MORE: return a.name+" | "+b.name
+        return None
+    for index,values in enumerate(itertools.product(*(ticks[a] for a in axes))):
+        if index % slice_n != slice_k-1: continue
+        q=dict(zip(axes,map(float,values)))
+        boundary=room(q)
+        if boundary:
+            excluded[boundary]=excluded.get(boundary,0)+1
+            if o.room: boundary_points.append(dict(pose=q,ended_by=boundary))
+            continue
+        poses+=1
         for k, mm3 in S.hits(q,drawn):
             if mm3 is None: unread.setdefault(k,q)
             elif mm3>found.get(k,(0,))[0]: found[k]=(mm3,q)
@@ -191,7 +252,9 @@ def main():
     # poses supplement the grid, never replace a boundary plane.
     rng=np.random.default_rng(0)
     for _ in range(400):
-        q={a:float(rng.uniform(*v["limits"])) for a,v in axes.items()}; poses+=1
+        q={a:float(rng.uniform(*v["limits"])) for a,v in axes.items()}
+        if room(q): continue
+        poses+=1
         for k,mm3 in S.hits(q,drawn):
             if mm3 is None: unread.setdefault(k,q)
             elif mm3>found.get(k,(0,))[0]: found[k]=(mm3,q)
@@ -208,6 +271,33 @@ def main():
         bad += not why
         rows.append(dict(a=names(k)[0], b=names(k)[1], mm3=None, at=q, reason=why))
         print(f"{'allowed  ' if why else 'OPEN     '}  {' | '.join(names(k))}: " + "; ".join(f"{p.name}: {p.why or 'no closed tube'}" for p in (parts[S.I[k]], parts[S.J[k]]) if p.solid is None) + f", boxes meet at {at(q)}")
+    from contact_checks import stop_contact
+    machine=json.loads((o.model/"motion.json").read_text())["machine"]
+    contacts=machine.get("stop_contacts", [])
+    import re
+    switches=list(machine.get("switches", []))
+    declared={s.get("lever") for s in switches}
+    switches += [{"lever":p.name} for p in parts if p.name not in declared and re.search(r"(?i)(end[ -]?stop|limit switch).*lever|switch lever",p.name)]
+    for switch in switches:
+        if not any(c.get("switch")==switch.get("lever") for c in contacts):
+            print(f"OPEN end stop {switch.get('lever')}: add stop_contacts with axis, end, moving and switch"); bad+=1
+    for contact in contacts:
+        axis,end=contact["axis"],contact["end"]
+        direction=1 if end=="max" else -1
+        moving=next(p for p in parts if p.name==contact["moving"])
+        switch=next(p for p in parts if p.name==contact["switch"])
+        def gap_at(value):
+            q={**drawn,axis:value} if axis in axes else dict(drawn)
+            if axis not in axes:
+                if not S.delta: raise ValueError(f"stop contact axis {axis} is absent")
+                q['z']+=value-parts[0].solver.solve(q)['j'][axis]
+            if moving.solid is None or switch.solid is None: return float("inf")
+            A=moving.solid.transform(place(moving,q,axes)[:3]); B=switch.solid.transform(place(switch,q,axes)[:3])
+            return A.min_gap(B,1000)
+        limits=(axes.get(axis) or machine["axes"].get(axis) or next(t for t in machine["delta"]["towers"] if t["axis"]==axis))["limits"]
+        good=stop_contact(gap_at,limits[direction==1],direction)
+        bad+=not good
+        print(f"end stop {contact['switch']}: "+("touches at limit, clear 0.5 mm before" if good else "FAULT: does not touch at limit or does not clear before"))
     proven = 0
     for a in axes:
         for end, v in zip(("min", "max"), axes[a]["limits"]):
@@ -215,6 +305,7 @@ def main():
             hit=None; worst=None; dirty=False
             for values in itertools.product(*(ticks[b] for b in other)):
                 q={**dict(zip(other,map(float,values))),a:v}
+                if room(q): continue
                 direction=1 if end=="max" else -1
                 inward={**q,a:v-direction*min(.001,abs(axes[a]["limits"][1]-axes[a]["limits"][0])/2)}
                 # Even at the drawn pose a point already inside a stop fails.
@@ -232,14 +323,19 @@ def main():
     print("\n".join(faults), end="\n" if faults else "")
     allowed=sum(bool(row.get("reason")) for row in rows if "limit" not in row)
     if o.out:
-        o.out.write_text(json.dumps(dict(step=o.step, poses=poses, answers=S.n, findings=rows), indent=1))
+        import hashlib
+        geometry=next(p for p in (o.model/"model.glb.gz",o.model/"model.glb.gz.refused") if p.exists())
+        stamp=hashlib.sha256((o.model/"motion.json").read_bytes()+geometry.read_bytes()+(o.reasons.read_bytes() if o.reasons else b'')).hexdigest()
+        o.out.write_text(json.dumps(dict(step=o.step, poses=poses, answers=S.n, findings=rows, excluded=excluded, slice=[slice_k,slice_n], complete=slice_n==1, room_boundaries=boundary_points, model_sha256=stamp, bad=bad, faults=reasons.faults, reason_lines=[r["line"] for r in reasons.rows], used_reasons=[r["line"] for r in reasons.rows if r["hits"]]), indent=1))
+    if excluded: print("delta room exclusions:", json.dumps(excluded,sort_keys=True))
+    if slice_n>1: print("INCOMPLETE: grid slice; combine all slices before judging")
     print(f"sweep: {poses} poses, {S.n} pair answers, {bad} collisions or open pairs, {allowed} allowed, {proven} of {2 * len(axes)} limits proven, step {o.step:g} mm, {time.time()-t0:.0f} s")
-    return int(bool(bad or faults or proven < 2 * len(axes)))
+    return int(bool(bad or faults or proven < 2 * len(axes) or slice_n>1))
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError) as e:
-        print(f"sweep: {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"sweep: {type(e).__name__}: {e}",file=sys.stderr)
         sys.exit(2)

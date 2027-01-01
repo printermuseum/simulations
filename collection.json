@@ -1,7 +1,6 @@
 {
   "name": "3D printer collection",
   "repo_url": "https://github.com/printermuseum/archives",
-  "site": "https://raykholo.github.io/printer-simulations/",
   "tool_repo_url": "https://github.com/printermuseum/simulations",
   "simulators_url": "https://github.com/printermuseum/printer-simulators",
   "parts_url": "https://github.com/printermuseum/printer-parts",

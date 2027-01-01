@@ -39,7 +39,7 @@ parts = [k for k in M if k not in used and openfile(k)]
 rest = len(M) - len(used) - len(parts)
 o = f"""# Which printer?
 
-The museum lists {len(M):,} printers. Most have no 3D model yet, and only one works from CAD to firmware so far. Pick one nobody is on.
+The museum lists {len(M):,} printers. Most have no 3D model yet; {sum(x["state"][0] == "y" for x in P["progress"].values())} do, and {sum(x["state"][3] == "y" for x in P["progress"].values())} of them also print with their own firmware. Pick one nobody is on.
 
 **Before you start:** comment on [the issue]({issue}) that you are taking it. That is all. You then have a few days; show something, or say you need longer, and it stays yours.
 
@@ -47,9 +47,9 @@ The museum lists {len(M):,} printers. Most have no 3D model yet, and only one wo
 
 Whole-machine CAD from the maker or designer, under a licence that lets you publish your model. Not tried by us: the licence step still comes first. CAD like this is a head start, not a finished model: usually a STEP file that has to be rebuilt in SolidCraft with real parts, every screw, joints and wiring.
 
-| Printer | What there is | Licence |
-|---|---|---|
-""" + "\n".join(row(k, t, openfile(k) or sys.exit(f"{k}: no open licence")) for k, t in P["picks"]) + f"""
+| Printer | What there is | Licence | Motion supported | Board simulated? |
+|---|---|---|---|---|
+""" + "\n".join(row(k, t, openfile(k) or sys.exit(f"{k}: no open licence")) + " " + P["capabilities"][k]["motion"] + " | " + P["capabilities"][k]["board"] + " |" for k, t in P["picks"]) + f"""
 
 ## Not only whole printers
 
@@ -65,7 +65,7 @@ Whole-machine CAD from the maker or designer, under a licence that lets you publ
 
 | Printer | State |
 |---|---|
-""" + "\n".join(row(k, t) for k, t in P["simulate"].items()) + f"""
+""" + "\n".join(row(k, t) for k, t in [*P["simulate"].items(), *((k, "[the model is public](" + x["links"]["model"] + "), its firmware isn't running yet") for k, x in order if x["state"][3] == "." and x["links"].get("model"))]) + f"""
 
 ## Who has what, and how far it is
 

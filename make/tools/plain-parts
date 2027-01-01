@@ -121,6 +121,12 @@ def hardware(vertices, faces, part):
             rim = np.array(list(heights(q[faces], circle*radius*.75)))
             if np.isfinite(centre) and np.median(rim)-centre >= .025*radius:
                 return
+        head=p[r>.90*radius,:2]
+        if len(head)>=6:
+            from scipy.spatial import ConvexHull
+            hull=head[ConvexHull(head).vertices]
+            edges=np.linalg.norm(np.roll(hull,-1,axis=0)-hull,axis=1)
+            if len(hull)==6 and np.ptp(edges)<.03*edges.mean(): return
         return "screw without drive recess"
 
 
@@ -167,7 +173,7 @@ for i,N in enumerate(G["nodes"]):
     never=re.search(NEVER,last) and declared not in {"custom","stock","wire"}
     if not kind and never and tris[m]<60: kind=f"block with a cut or two ({tris[m]} triangles)"      # a box with a pocket is still a block
     if not kind or L<o.min: continue
-    if never or (kind=="box" and re.search(CABLE,last) and declared not in {"custom","stock"}): bad.append((last,kind,L))
+    if never or (kind=="box" and not re.search(r"(?i)\btie\b",last) and re.search(CABLE,last) and declared not in {"custom","stock"}): bad.append((last,kind,L))
     elif not re.search(o.allow,nm): ask.append((last,kind,L))
 import collections
 def out(t,X):

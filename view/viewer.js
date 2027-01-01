@@ -1,4 +1,3 @@
-import {wrapMaterial} from "./wrap.js";
 import {carriers} from "./chains.mjs";
 // A printer's CAD model, moved by a recording of its real firmware on a simulated board, or by hand.
 //   ?sim=NAME      ../sims/NAME/      a recorded print
@@ -38,6 +37,7 @@ let MODEL=manual; document.body.classList.toggle("model",MODEL); document.body.c
 const origin=LIVE?null:await fetch(base+"origin.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);      // recreation of the maker's machine, or somebody's mod of it
 const title=meta.title||mm.title; document.title=title; $("#title").textContent=$("#badge h1").textContent=title;
 if(origin) $("#kind").textContent=origin.title;
+if(mm.maker_contacts?.length) {const note=document.createElement("p");note.textContent="Contacts in the maker’s drawing: "+mm.maker_contacts.map(c=>`${c.shapes.join(" / ")}: ${c.reason}`).join("; ");$("#foot").after(note);}
 $("#foot").innerHTML=[origin&&esc(`${origin.title}. ${origin.check.unchanged_parts} of the maker's parts are measured to be unchanged.`)+(origin.check.differences.length?` <a href="${base}origin.json" target="_blank" rel="noopener">What differs, and why</a>`:""),meta.about&&esc(meta.about),mm.note&&esc(mm.note),mm.credit&&esc(mm.credit),`<a href="${esc(PAGE.repo||window.SIM_SOURCE||"https://github.com/printermuseum/viewer")}" target="_blank" rel="noopener">Source on GitHub</a>`].filter(Boolean).join("<br><br>");
 if(meta.firmwarePage){
   const link=document.createElement("a");
@@ -100,8 +100,9 @@ const routed=(mm.routedBelts||[]).map(b=>{
 });
 // a belt with "phases" has its real teeth in the mesh: teeth.mjs moves them
 const toothed=(mm.belts||[]).filter(b=>b.phases), DRIVE=toothed.length&&await import("./teeth.mjs"), drives=toothed.map(b=>DRIVE.makeDrive(b,everything.find(e=>e.names[0]===b.name)?.o,arr));
-const belts=(mm.belts||[]).filter(b=>!b.phases).map(b=>{const g=everything.find(e=>e.names[0]===b.name); if(!g) return null; const u={shift:{value:0}}, L=[]; for(const m of g.o.children){const P=m.geometry.attributes.position, I=[]; for(let i=0;i<P.count;i++){const v=P.array[i*3+b.along]; if((b.only==null||P.array[i*3+b.across]>b.only)&&b.ends.some(([lo,hi])=>v>=lo&&v<=hi)) I.push([i*3+b.along,v])} m.frustumCulled=false; L.push({P,I}); if(b.string) continue;      // a plain string drive has no teeth to draw
-   const c="xyz"[b.along], q="xyz"[b.across]; m.material=m.material.clone(); const frame=b.frame?"mat3("+b.frame.map(x=>x.toFixed(8)).join(",")+")*":""; m.material.customProgramCacheKey=()=>JSON.stringify(b); m.material.onBeforeCompile=s=>{s.uniforms.shift=u.shift; s.vertexShader="varying vec3 vAt,vN0;\n"+s.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nvAt="+frame+"position; vN0="+frame+"normal;"); s.fragmentShader="varying vec3 vAt,vN0; uniform float shift;\n"+s.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+const angledBelts=(mm.belts||[]).some(b=>b.dir)?await import("./belt_direction.mjs"):null;
+const belts=(mm.belts||[]).filter(b=>!b.phases).map(b=>{const g=everything.find(e=>e.names[0]===b.name); if(!g) return null; const u={shift:{value:0}}, L=[]; if(b.dir){b.frame=angledBelts.direction(b).frame;} for(const m of g.o.children){const P=m.geometry.attributes.position, I=[]; for(let i=0;i<P.count;i++){if(b.dir){const point=Array.from(P.array.slice(i*3,i*3+3));if(angledBelts.clamped(b,point)) I.push([i*3,point]);continue;} const v=P.array[i*3+b.along]; if((b.only==null||P.array[i*3+b.across]>b.only)&&b.ends.some(([lo,hi])=>v>=lo&&v<=hi)) I.push([i*3+b.along,v])} m.frustumCulled=false; L.push({P,I}); if(b.string) continue;      // a plain string drive has no teeth to draw
+   const c=b.dir?"x":"xyz"[b.along], q=b.dir?"y":"xyz"[b.across]; m.material=m.material.clone(); const frame=b.frame?"mat3("+b.frame.map(x=>x.toFixed(8)).join(",")+")*":""; m.material.customProgramCacheKey=()=>JSON.stringify(b); m.material.onBeforeCompile=s=>{s.uniforms.shift=u.shift; s.vertexShader="varying vec3 vAt,vN0;\n"+s.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nvAt="+frame+"position; vN0="+frame+"normal;"); s.fragmentShader="varying vec3 vAt,vN0; uniform float shift;\n"+s.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
     float run=vAt.${c}+((vAt.${q}>${b.back[0].toFixed(1)}&&vAt.${q}<${b.back[1].toFixed(1)})?shift:-shift), blur=fwidth(vAt.${c})*1.2, tooth=smoothstep(-.25-blur,.25+blur,sin(run*${(2*Math.PI/(b.pitch||2)).toFixed(8)})); float back=step(.5,vN0.${q}*sign(vAt.${q}-(${b.middle.toFixed(1)})));
     diffuseColor.rgb*=mix(1.,mix(.55,3.2,tooth),(1.-back)*clamp(1.6-blur,0.,1.));`)}}
   return {b,L,u,was:0,loop:extension?.movingLoop(THREE,g.o.children[0],b,motion.parts)}}).filter(Boolean);
@@ -125,12 +126,13 @@ const lampSets=[], lampAll=(mm.lamps||[]).map(l=>({l,v:-1,set:null,i:0}));
   const flat=(mat,lamp,face,l,t,k,order)=>{const G=new THREE.InstancedBufferGeometry(); G.index=quad.index; G.setAttribute("position",quad.attributes.position); G.setAttribute("lamp",new THREE.InstancedBufferAttribute(lamp,4)); if(face) G.setAttribute("face",new THREE.InstancedBufferAttribute(face,3)); G.setAttribute("tint",t); G.setAttribute("lit",l); G.instanceCount=k; const m=new THREE.Mesh(G,mat); m.frustumCulled=false; m.raycast=()=>{}; m.renderOrder=order; m.visible=false; m.onBeforeRender=()=>pxl.value=2*Math.tan(cam.fov*Math.PI/360)/R.domElement.clientHeight; g.o.add(m); set.glow.push(m)};
   if(foot.length===n) flat(pool,new Float32Array(foot.flatMap(f=>f[1])),new Float32Array(foot.flatMap(f=>f[2])),lit,tint,n,2);
   flat(halo,at,null,lit,tint,n,3); lampSets.push(set)}}
-function run2(j){for(const e of belts){const d=j[e.b.axis]; e.loop?.(d); if(Math.abs(d-e.was)<.002) continue; e.was=d; e.u.shift.value=d*(e.b.rate??1); for(const {P,I} of e.L){for(const [i,v] of I) P.array[i]=v+d; P.needsUpdate=true}}}
+function run2(j){for(const e of belts){const d=j[e.b.axis]; e.loop?.(d); if(Math.abs(d-e.was)<.002) continue; e.was=d; e.u.shift.value=d*(e.b.rate??1); for(const {P,I} of e.L){for(const [i,v] of I) if(e.b.dir){const u=angledBelts.direction(e.b).along;for(let k=0;k<3;k++)P.array[i+k]=v[k]+u[k]*d;}else P.array[i]=v+d; P.needsUpdate=true}}}
 let floorShade;      // the soft shade under the machine, gone when the machine itself is hidden
 {const c=document.createElement("canvas"); c.width=c.height=128; const x=c.getContext("2d"), g=x.createRadialGradient(64,64,8,64,64,64); g.addColorStop(0,"rgba(0,0,0,.42)"); g.addColorStop(.55,"rgba(0,0,0,.2)"); g.addColorStop(1,"rgba(0,0,0,0)"); x.fillStyle=g; x.fillRect(0,0,128,128); const s=box.getSize(new THREE.Vector3()), m=new THREE.Mesh(new THREE.PlaneGeometry(s.x*1.5,s.y*1.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false})); m.position.set((box.min.x+box.max.x)/2,(box.min.y+box.max.y)/2,box.min.z-.5); S.add(m); floorShade=m}
 const joint=(a,p)=>AX[a].zero+AX[a].sign*p, back=(a,j)=>(j-AX[a].zero)/AX[a].sign, dir={}; for(const a in AX) if(AX[a].dir) dir[a]=new THREE.Vector3(...AX[a].dir);
 const off=new THREE.Vector3(), M1=new THREE.Matrix4(), fanAngle={}, SW=mm.switches||(mm.lever?[{axis:"x",...mm.lever,press:mm.button}]:[]), swv={}
 // ---------- cables that bend: SolidCraft's own shapes at some places of the axis, and between them a blend
+const cableWrap=(motion.cables||[]).some(c=>c.wrap)?await import("./wrap.js"):null;
 for(const c of motion.cables||[]) if(c.by2){c.grid=[{by:c.by2,at:c.at2},{by:c.by,at:c.at}]; c.lines=c.lines2; delete c.by2;}
 const cables=(um?um.routes(motion.cables):motion.cables||[]).map(c=>{c.channels=motion.channels; const n=c.route?sampleCable(c,{x:0,y:0,z:0},THREE.Vector3,{}).length:(c.grid||[c]).reduce(l=>l[0],c.lines).length, K=um?64:12, g=new THREE.BufferGeometry(), I=[]; for(let i=0;i<n-1;i++) for(let k=0;k<K;k++){const a=i*K+k, b=i*K+(k+1)%K; I.push(a,b,b+K,a,b+K,a+K)}
   for(const s of ["position","normal"]) g.setAttribute(s,new THREE.BufferAttribute(new Float32Array(n*K*3),3)); g.setIndex(I); const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:c.colour,roughness:.75,side:THREE.DoubleSide})), o=new THREE.Group(); if(c.stripe){
@@ -139,7 +141,7 @@ const cables=(um?um.routes(motion.cables):motion.cables||[]).map(c=>{c.channels=
     g.setAttribute("color",new THREE.BufferAttribute(rgb,3));
     mesh.material.color.set(0xffffff); mesh.material.vertexColors=true;
   }
-  if(c.wrap){g.setAttribute("wrapUV",new THREE.BufferAttribute(new Float32Array(n*K*3),3));wrapMaterial(THREE,mesh.material,c.wrap);}
+  if(c.wrap){g.setAttribute("wrapUV",new THREE.BufferAttribute(new Float32Array(n*K*3),3));cableWrap.wrapMaterial(THREE,mesh.material,c.wrap);}
   mesh.frustumCulled=false; o.matrixAutoUpdate=false; o.add(mesh); S.add(o);
   um?.finish(c,mesh,n,K);
   everything.push({o,vis:sets.filter(([,r])=>r?.test(c.name)).map(([k])=>k),names:[c.name]}); return {c,o,g,n,K,was:null}});

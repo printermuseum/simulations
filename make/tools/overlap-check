@@ -15,8 +15,8 @@ REASONS.csv has a line for every overlap that is right. sweep takes the same for
   pair,max_mm3,reason,proof
   "^M3x10 .* \\| .*nut",7,"thread in its nut, both drawn at full diameter",
   "limit X min \\| limit",,"the carriage meets the end stop here","CHECKS/x-min.txt"
-`pair` is a regular expression on "A | B", either order. `max_mm3` is the most it may hold: measure one, add a tenth. `proof` is a file beside
-the csv; an OPEN pair needs one (measured in another program, say). A line that fits nothing is a fault: an old excuse hides a new collision.
+`pair` is a regular expression on "A | B", either order. `max_mm3` is the most it may hold: measure one, add a tenth. `proof` is a required photo, drawing or measurement file beside
+the csv; an OPEN pair also needs one (measured in another program, say). A line that fits nothing is a fault: an old excuse hides a new collision.
 
 Exit status: 0 every pair answered and, with --reasons, every overlap has one; 1 something is left; 2 the tool could not run.
 """
@@ -218,6 +218,8 @@ def main():
             r["reason"] = reasons.find(r["a"], r["b"], r.get("mm3"))
             bad += not r["reason"]
         groups.setdefault((r.get("inside"), r["answer"], r["a"], r["b"], r["method"], r.get("reason")), []).append(r)
+    print("REVIEW: inspect proof for the ten largest contacts first")
+    for r in sorted((r for r in rows if r["answer"]=="overlap"),key=lambda r:-r.get("mm3",0))[:10]: print(f"review {r['a']} | {r['b']}: {r.get('reason') or 'NO PROOF'}")
     part = None
     for (inside, kind, a, b, method, reason), L in groups.items():
         if inside != part:

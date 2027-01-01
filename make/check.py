@@ -39,7 +39,11 @@ def version(cmd, pattern=None, minimum=()):
         match = re.search(pattern, line) if pattern else None
         valid = not pattern or (match is not None and tuple(map(int, match.groups())) >= minimum)
         return say(p.returncode == 0 and valid, f"{cmd[0]} {line}", tail(p) if p.returncode else "requires " + ".".join(map(str, minimum)))
-    except (OSError, IndexError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired:
+        print(f"BUSY    {cmd[0]}: version request timed out; fixtures continue. Retry --only build --version-timeout SECONDS",flush=True)
+        BAD.append(f"BUSY: version of {cmd[0]} remains unchecked")
+        return True
+    except (OSError, IndexError) as e:
         return say(False, str(cmd[0]), str(e))
 
 

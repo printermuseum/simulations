@@ -28,3 +28,9 @@ const p=new THREE.Vector3(1,0,0).applyMatrix4(group.children[0].matrix);assert.o
 assert.equal(wrapStyle({pitch:8,gap:2,colours:['red','blue']}).gap,.25);
 assert.throws(()=>wrapStyle({pitch:2,gap:3,colours:['red']}));
 console.log('legacy and grid cables, delta rods, panel rotation and wrap specification passed');
+const {direction,deform}=await import('../view/belt_direction.mjs');
+const belt={dir:[.5,Math.sqrt(3)/2,0],across_dir:[0,0,1],ends:[[-.1,.1]],pitch:2.032};
+const displaced=deform(belt,[[0,0,0],[5,5,0]],4);
+assert.deepEqual(displaced[0],[2,2*Math.sqrt(3),0]);assert.deepEqual(displaced[1],[5,5,0]);
+assert.throws(()=>direction({...belt,across_dir:belt.dir}));
+console.log('angled belt clamps and non-GT2 pitch passed');

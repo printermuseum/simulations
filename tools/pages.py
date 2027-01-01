@@ -8,15 +8,18 @@ pages.py --collection DIR --out SITE: the other layout, one folder per printer (
 The pictures, card.jpg, come from tools/cards.mjs."""
 import hashlib,html,json,re,shutil,sys
 from pathlib import Path
-if "--collection" not in sys.argv and ("--stamp" in sys.argv or len([a for a in sys.argv[1:] if not a.startswith("--")])>=2):
+if "--collection" not in sys.argv and ("--stamp" in sys.argv or len(sys.argv)>2 and not any(x in sys.argv for x in ("--out","--site"))):
     import os
     os.execv(sys.executable,[sys.executable,str(Path(__file__).with_name("brand_pages.py")),*sys.argv[1:]])
 def arg(n): return Path(sys.argv[sys.argv.index(n)+1]).resolve() if n in sys.argv else None
 TOOL=Path(__file__).resolve().parent.parent; SRC=arg("--collection"); R=arg("--out") if SRC else TOOL; stale=[]; A,Z="<!--card-->","<!--/card-->"
 C=json.loads((TOOL/"collection.json").read_text()) if (TOOL/"collection.json").exists() else {}
-SITE=C.get("site") if SRC else None
+SITE=json.loads((SRC/"collection.json").read_text()).get("site") if SRC and (SRC/"collection.json").exists() else None
 J={"simulations":[],"models":[]} if SRC else json.loads((R/"simulations.json").read_text()); view=(TOOL/"view/index.html").read_text()
-SITE=SITE or J.get("site") or "https://raykholo.github.io/printer-simulations/"
+SITE=(sys.argv[sys.argv.index("--site")+1] if "--site" in sys.argv else None) or SITE or J.get("site")
+if not SITE: sys.exit("Give the public site address with --site URL (or set site in collection.json).")
+if not re.match(r"^https?://[^/]+(?:/|$)",SITE): sys.exit("--site needs an absolute http or https address")
+SITE=SITE.rstrip("/")+"/"
 def card(title,about,url,pic):
     f=R/pic
     if not f.exists() and not SRC: sys.exit(f"{pic} is missing: run tools/cards.mjs")

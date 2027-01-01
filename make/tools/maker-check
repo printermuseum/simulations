@@ -179,9 +179,9 @@ def lay(A, B):
     return best
 
 
-def match(base, model):
+def match(base, model, names=None):
     """Pairs of maker's body and ours. Name and shape first, then shape alone. Each of ours is used once."""
-    for x in base + model: facts(x); x["plain"] = plain(x["name"])
+    for x in base + model: facts(x); x["plain"] = plain((names or {}).get(x["name"], x["name"]))
     free = set(range(len(model))); pair = {}
     def cost(A, B):
         v = abs(A["vol"] - B["vol"]) / max(A["vol"], B["vol"], 1e-6); d = np.abs(A["dims"] - B["dims"]).max() / max(A["dims"][-1], 1e-6)
@@ -190,7 +190,7 @@ def match(base, model):
     for i, A in enumerate(base):
         for j, B in enumerate(model):
             c = cost(A, B); same = A["plain"] == B["plain"]
-            if (same and c < 1.0) or (not same and c < .62): C.append((c, i, j))
+            if (same and (names and A["name"] in names or c < 1.0)) or (not same and c < .62): C.append((c, i, j))
     for c, i, j in sorted(C):
         if i not in pair and j in free: pair[i] = j; free.discard(j)
     return pair, sorted(free)
@@ -236,8 +236,8 @@ def fine_clean(folder, O):
     return {a["name"] for a in read_glb(d / o["base"].get("glb", "maker-check/" + Path(o["base"]["file"]).stem + ".glb"))} - {f["part"] for f in D["findings"]} - {u["part"] for u in D["unchecked"]}
 
 
-def compare(base, model, bought):
-    F, unchecked, n_same = [], [], 0; pair, free = match(base, model); store = {}
+def compare(base, model, bought, names=None):
+    F, unchecked, n_same = [], [], 0; pair, free = match(base, model, names); store = {}
     def add(kind, part, d, geo=None):
         i = key(part, kind, d); k = 2; j = i
         while any(f["id"] == j for f in F): j = f"{i}-{k}"; k += 1
@@ -366,6 +366,8 @@ def cmd_export(a):
     nop = Path(a.out).with_suffix(".nop.json"); nop.write_text("[]")
     try: r = subprocess.run([os.environ.get("SOLIDCRAFT_CLI") or str(Path(__file__).resolve().parent / "sc"), "run", str(nop), "--in", a.file, "--quiet", "--chord", str(CHORD), "--out", a.out])
     finally: nop.unlink()
+    if r.returncode==0 and Path(a.out).is_file():
+        Path(str(a.out)+".source.json").write_text(json.dumps(dict(source_sha256=sha(a.file),glb_sha256=sha(a.out))))
     return r.returncode
 
 
@@ -374,11 +376,13 @@ def cmd_run(a):
     for k in ("base", "model"):
         if re.search(r"\.glb(\.gz)?$", O[k]["file"]): G.append(read_glb(f / O[k]["file"])); continue      # the published file itself
         g = f / O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb")
-        if not g.exists() or g.stat().st_mtime < (f / O[k]["file"]).stat().st_mtime:
+        receipt=Path(str(g)+".source.json")
+        verified=receipt.exists() and g.exists() and json.loads(receipt.read_text())==dict(source_sha256=sha(f/O[k]["file"]),glb_sha256=sha(g))
+        if not g.exists() or not verified and g.stat().st_mtime < (f / O[k]["file"]).stat().st_mtime:
             g.parent.mkdir(parents=True, exist_ok=True); print("exporting", O[k]["file"], flush=True); r = cmd_export(argparse.Namespace(file=str(f / O[k]["file"]), out=str(g)))
             if r: die(f"SolidCraft ended with {r}", 3)
         G.append(read_glb(g))
-    F, U, n, store = compare(G[0], G[1], O.get("bought")); ok = fine_clean(a.folder, O)
+    F, U, n, store = compare(G[0], G[1], O.get("bought"), O.get("names")); ok = fine_clean(a.folder, O)
     mesh = [f for f in F if f["part"] in ok and (f["kind"] in ("taken", "added") and f["volume"] < 8 or f["kind"] == "other-shape" and f["volume"] < 1)]; n += sum(u["part"] in ok for u in U); U = [u for u in U if u["part"] not in ok]; F = [f for f in F if f not in mesh]
     if mesh: n += len({f["part"] for f in mesh}); print(len(mesh), "slivers of the coarser published mesh, on parts the design file has unchanged")
     D = {"version": VERSION, "model_sha256": sha(f / O["model"]["file"]), "base_sha256": O["base"]["sha256"], "same": n, "findings": F, "unchecked": U}
@@ -413,7 +417,7 @@ def mesh(s): m = s.to_mesh64(); return np.asarray(m.vert_properties)[:, :3], np.
 def cmd_sheet(a):
     from PIL import Image, ImageDraw, ImageFont
     O = origin(a.folder); f = Path(a.folder); D = load(a.folder); G = [read_glb(f / (O[k]["file"] if re.search(r"\.glb(\.gz)?$", O[k]["file"]) else O[k].get("glb", "maker-check/" + Path(O[k]["file"]).stem + ".glb"))) for k in ("base", "model")]
-    F, _, _, store = compare(G[0], G[1], O.get("bought")); S = judge(a.folder, O, F); R = rows(a.folder); root = evidence_root(a.folder)
+    F, _, _, store = compare(G[0], G[1], O.get("bought"), O.get("names")); S = judge(a.folder, O, F); R = rows(a.folder); root = evidence_root(a.folder)
     font = ImageFont.load_default(17); out = f / "maker-check" / "sheets"; out.mkdir(parents=True, exist_ok=True); n = 0
     for x in F:
         if a.id and x["id"] not in a.id or x["kind"] in ("missing", "bought-replaced"): continue

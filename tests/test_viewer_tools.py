@@ -29,6 +29,21 @@ MACHINE = {"title": "Test", "credit": "nobody", "axes": {"x": {**AXIS, "dir": [1
            "wires": {"are": "^Loom$", "gap": .5, "ends": [["^Loom$", "^Loom clip$", "^Head$"]]}}
 
 
+# Same grid, ends, faults and 49 samples, at one-quarter scale. Tracing a
+# 65 mm fake cable exercises the same paths without 260 mesh-plane cuts.
+SCALE=.25
+def small_cable(c):
+    c=copy.deepcopy(c)
+    for key in ('start','end'):c[key]=(np.array(c[key])*SCALE).tolist()
+    for key in ('length','radius'):c[key]*=SCALE
+    return c
+for part in DESIGN['parts'].values():part['box']=(np.array(part['box'])*SCALE).tolist()
+DESIGN['cables']={name:small_cable(c) for name,c in DESIGN['cables'].items()}
+for key in ('from','to','from2','to2','length','radius'):JOB[key]*=SCALE
+JOB['start'][0]=(np.array(JOB['start'][0])*SCALE).tolist();JOB['end']=(np.array(JOB['end'])*SCALE).tolist()
+for axis in MACHINE['axes'].values():axis['limits']=(np.array(axis['limits'])*SCALE).tolist()
+
+
 class ViewerTools(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
@@ -37,7 +52,7 @@ class ViewerTools(unittest.TestCase):
 
     def run_tool(self, name, *args):
         p = subprocess.run([sys.executable, str(KIT / "tools" / name), *map(str, args)], capture_output=True, text=True, cwd=self.d,
-                           env={**os.environ, "SOLIDCRAFT_CLI": str(self.d / "cli")})
+                           env={**os.environ, "OPENBLAS_NUM_THREADS":"1", "OMP_NUM_THREADS":"1", "SOLIDCRAFT_CLI": str(self.d / "cli")})
         return p.returncode, p.stdout + p.stderr
 
     def design(self, d=DESIGN):
@@ -48,20 +63,20 @@ class ViewerTools(unittest.TestCase):
         return self.d / "m.sc"
 
     def poses(self, d=DESIGN):
-        return self.run_tool("poses.py", self.design(d), self.d / "poses", "x=1:5,-40", "z=2:5,50")
+        return self.run_tool("poses.py", self.design(d), self.d / "poses", "x=1:1.25,-10", "z=2:1.25,12.5")
 
     def test_poses(self):
         rc, out = self.poses()
         self.assertEqual(rc, 0, out)
         runs = (self.d / "log").read_text()
-        rc, out = self.run_tool("poses.py", self.d / "m.sc", self.d / "poses", "x=1:5,-40", "z=2:5,50")
+        rc, out = self.run_tool("poses.py", self.d / "m.sc", self.d / "poses", "x=1:1.25,-10", "z=2:1.25,12.5")
         self.assertEqual((rc, (self.d / "log").read_text()), (0, runs), "finished axes were asked again")
-        rc, out = self.run_tool("poses.py", self.d / "m.sc", self.d / "poses", "x=7:5,-40")
+        rc, out = self.run_tool("poses.py", self.d / "m.sc", self.d / "poses", "x=7:1.25,-10")
         self.assertNotEqual(rc, 0)
         self.assertIn("moved nothing", out)
         named = copy.deepcopy(DESIGN)
         named["parts"]["Head"]["slide"] = {"X slide": [1, 0, 0]}
-        rc, out = self.run_tool("poses.py", self.design(named), self.d / "poses", "x=X slide:5,-40")
+        rc, out = self.run_tool("poses.py", self.design(named), self.d / "poses", "x=X slide:1.25,-10")
         self.assertEqual(rc, 0, out)
 
     def model(self, machine=MACHINE, design=DESIGN, cables=True):
@@ -81,10 +96,10 @@ class ViewerTools(unittest.TestCase):
         self.assertEqual(np.shape(c["lines2"]), (3, 5, 49, 3))
         node = shutil.which("node")
         if node:                                                    # what the browser draws: its end is on the head wherever that stands
-            js = f'import {{line}} from "{(KIT / "view/cable.js").as_uri()}"; const c={json.dumps(c)}; console.log(JSON.stringify([[-40,0],[40,50],[20,25],[99,99]].map(([x,z])=>line(c,{{x,z}}).at(-1))))'
+            js = f'import {{line}} from "{(KIT / "view/cable.js").as_uri()}"; const c={json.dumps(c)}; console.log(JSON.stringify([[-10,0],[10,12.5],[5,6.25],[99,99]].map(([x,z])=>line(c,{{x,z}}).at(-1))))'
             p = subprocess.run([node, "--input-type=module", "-e", js], capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stderr)
-            np.testing.assert_allclose(json.loads(p.stdout), [[-40, 0, 70], [40, 0, 120], [20, 0, 95], [40, 0, 120]], atol=.02)
+            np.testing.assert_allclose(json.loads(p.stdout), [[-10, 0, 17.5], [10, 0, 30], [5, 0, 23.75], [10, 0, 30]], atol=.02)
         bad = copy.deepcopy(MACHINE)
         bad["wires"]["ends"] = [["^Loom$", "^Loom clip$", "^Beam$"]]
         rc, out = self.model(bad)
@@ -100,7 +115,7 @@ class ViewerTools(unittest.TestCase):
         n = (self.d / "log").read_text()
         self.assertEqual(self.run_tool("cables.py", self.d / "m.sc", self.d / "jobs.json", self.d / "cables.json")[0], 0)
         self.assertEqual((self.d / "log").read_text(), n, "finished rows were asked again")
-        (self.d / "jobs.json").write_text(json.dumps([{**job, "length": 200}]))
+        (self.d / "jobs.json").write_text(json.dumps([{**job, "length": 50}]))
         rc, out = self.run_tool("cables.py", self.d / "m.sc", self.d / "jobs.json", self.d / "cables.json", "--fast")
         self.assertNotEqual(rc, 0, out)
 
@@ -128,6 +143,11 @@ class ViewerTools(unittest.TestCase):
         d["parts"]["Switch lug closed"] = {"box": [[1, 1, 3], [36, 40, 25.5]]}
         d["parts"]["Switch lug open"] = {"box": [[1, 1, 3], [44, 40, 25.5]]}
         d["cables"]["Lead 1, white"] = {"start": [0, 40, 10], "leaves": [0, 0, -1], "end": [36, 40, 24], "arrives": [0, 0, -1], "length": 70, "radius": .6, "slide": {}}
+        for name in ('Switch','Switch lug closed','Switch lug open'):
+            d['parts'][name]['box']=(np.array(d['parts'][name]['box'])*SCALE).tolist()
+        d['cables']['Lead 1, white']=small_cable(d['cables']['Lead 1, white'])
+        # The cut end lies inside the jacket; the lead crosses its flat mouth.
+        d['cables']['Lead 1, white']['start'][2]=DESIGN['cables']['Loom']['start'][2]+2.2
         m = copy.deepcopy(MACHINE)
         m["wires"] = {"are": "^(Loom|Lead.*)$", "gap": .5, "ends": [["^Loom$", "^Lead 1", "^Head$"], ["^Lead 1", "^Loom$", "^Switch lug closed$"]]}
         rc, out = self.model(m, d)
@@ -144,6 +164,15 @@ class ViewerTools(unittest.TestCase):
             rc, out = self.run_tool("wire_ends.py", self.d / "out", self.d / "machine.json", "--table", self.d / "ends.csv")
             self.assertEqual(rc, want, out)
         self.assertIn("mm from Switch/Switch lug open, which the table says", out)
+        # Planted F57: an end at the flat mouth still has zero surface gap,
+        # but none of its last 2 mm lies inside the loom.
+        bad_design=copy.deepcopy(d)
+        bad_design['cables']['Lead 1, white']['start'][2]=DESIGN['cables']['Loom']['start'][2]
+        m['wires']['ends'][1]=['^Lead 1','^Loom$','^Switch lug closed$']
+        rc,out=self.model(m,bad_design)
+        self.assertNotEqual(rc,0,out)
+        self.assertIn('Loom',out)
+
 
 
 if __name__ == "__main__":

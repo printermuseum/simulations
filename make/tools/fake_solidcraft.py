@@ -23,15 +23,20 @@ def glb(path, bodies):
         G["meshes"].append(dict(primitives=[dict(attributes=dict(POSITION=put(V, "VEC3", 5126), NORMAL=put(np.repeat(m.face_normals, 3, 0).astype("<f4"), "VEC3", 5126)), indices=put(F, "SCALAR", 5125), material=0)]))
         n = len(G["nodes"]); G["nodes"] += [dict(name=name+":1", matrix=M.T.ravel().tolist(), children=[n+1]), dict(name=name, mesh=len(G["meshes"])-1)]; G["nodes"][0]["children"].append(n)
     G["buffers"] = [dict(byteLength=len(B))]; j = json.dumps(G).encode(); j += b" " * (-len(j) % 4)
-    open(path, "wb").write(struct.pack("<4sII", b"glTF", 2, 28+len(j)+len(B)) + struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(B), b"BIN\0") + bytes(B))
+    from pathlib import Path
+    Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 28+len(j)+len(B)) + struct.pack("<I4s", len(j), b"JSON") + j + struct.pack("<I4s", len(B), b"BIN\0") + bytes(B))
 
 
 def main():
-    a = sys.argv[1:]; script, design = json.load(open(a[1])), json.load(open(a[a.index("--in")+1])); q, answers = {}, []
+    a = sys.argv[1:]; script, design = json.load(open(a[1])), json.load(open(a[a.index("--in")+1])); q, answers = {}, []; studies={}
     if design.get("log"): open(design["log"], "a").write("run\n")
     for c in script["commands"]:
         p = c["params"]; answers.append({})
-        if c["command"] == "joint.drive": q[str(p["joint"])] = p["values"][0]
+        if c["command"] == "motion.study": studies[p["name"]]=p["keys"]
+        elif c["command"] == "motion.play":
+            for key in studies[p["study"]]:
+                q[str(key["joint"])]=next(value for step,value in key["points"] if step==p["step"])
+        elif c["command"] == "joint.drive": q[str(p["joint"])] = p["values"][0]
         elif c["command"] == "inspect.measure": answers[-1] = {"bodies": [dict(name=n, volume_mm3=float(np.prod(d["box"][0]))) for n, d in design["parts"].items()]}
         elif c["command"] == "inspect.interference":
             left = [dict(a=x, b=y) for x, y in design.get("unchecked", [])]; answers[-1] = dict(interferences=[dict(a=x, b=y, volume_mm3=v) for x, y, v in design.get("exact", [])], unchecked=left, pairs_not_checked=len(left))

@@ -28,6 +28,7 @@ jobs:
       - run: . make/env.sh && python3 make/tools/test_look_check.py /tmp/look
       - run: . make/env.sh && python3 tests/test_viewer_tools.py
       - run: . make/env.sh && python3 tests/test_cold.py
+      - run: . make/env.sh && python3 tests/test_findings.py
       - run: node tests/test_motion.mjs
       - run: . make/env.sh && python3 make/tools/test_maker_check_surface.py
       - run: bash make/test_made_with.sh

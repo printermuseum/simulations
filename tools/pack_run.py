@@ -5,11 +5,12 @@ EVENTS.jsonl: one JSON object a line from the simulator, "t" in seconds and "kin
   axis {axis: x|y|z|e, pos}   heater {heater, temp, duty}   fan {name, duty}   endstop {name, pressed}   motor {motor, on}   serial {dir: to|from, text}
 Writes run.json.gz (motor positions, states, screen pictures (tools/SCREENS.md), and the time of every G-code line) and print.gcode.gz.
 The 8-bit simulator's log (axes "X", "closed" switches, every serial line) is read too.
---e-scale: the firmware's E steps/mm over the machine's own, if they differ (the motor then turns more than the file says).
+--e-scale: override the total-filament scale (per-move rounding can accumulate). By default both totals are matched first. The firmware's E steps/mm over the machine's own, if they differ (the motor then turns more than the file says).
 --on: a fan wired to the power, turning from the start.
 --signals: comma-separated names of active-high signal events to keep under run.leds.
 A line's time is when the nozzle reached its end: the extruder motor tells roughly when, the X, Y and Z motors tell exactly. Needs numpy."""
 import json,sys,gzip,re
+if "--help" in sys.argv or "-h" in sys.argv: print(__doc__); sys.exit(0)
 from pathlib import Path
 import numpy as np
 EV,GC,OUT=map(Path,sys.argv[1:4]); tr={a:([],[]) for a in "xyze"}; ev=[]
@@ -105,6 +106,11 @@ for i,l in enumerate(L):
         de=0
         if "E" in w: v=float(w["E"]); de=v if rel or relE else v-e; e=e+de
         acc+=de; d=0 if None in(a["X"],a["Y"]) else float(np.hypot(st["X"]-a["X"],st["Y"]-a["Y"])+abs((st["Z"] or 0)-(a["Z"] or 0))); mv.append((i,de,acc,d,st["X"],st["Y"],st["Z"]))
+T,E=tr["e"]
+if E[-1]<E[0]: sys.exit("the extruder counts down; correct its axis sign before packing")
+if "--e-scale" not in opt and acc>0:
+    ESC=float((np.maximum.accumulate(E)[-1]-E[0])/acc)
+    print(f"matching filament totals first: --e-scale {ESC:.9g} (including per-move rounding)")
 A=np.array([m[2] for m in mv])*ESC; T,E=tr["e"]; hw=np.maximum.accumulate(E); off=hw[-1]-A.max()
 # the most filament ever pushed only grows, in the file and at the motor: no retraction can lead the match astray
 # firmware rounds at every G92 E: over a long print that adds up (0.06 mm on the Ultimaker Original), so the shift grows from the start's to the end's

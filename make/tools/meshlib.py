@@ -191,23 +191,43 @@ class Reasons:
             for line, r in enumerate(csv.DictReader(f), 2):
                 r = {k: (v or "").strip() for k, v in r.items() if k}
                 try:
-                    row = dict(re=re.compile(r["pair"]), most=float(r["max_mm3"] or 0), why=r["reason"], proof=r.get("proof", ""), hits=0, line=line)
+                    row = dict(re=re.compile(r["pair"]), most=float(r["max_mm3"] or 0), why=r["reason"], proof=r.get("proof", ""), kind=r.get("kind", "allowed") or "allowed", hits=0, line=line)
                 except (KeyError, ValueError, re.error) as e:
                     self.faults.append(f"{path}:{line}: {e}")
                     continue
                 if not math.isfinite(row["most"]) or row["most"]<0 or len(row["why"]) < 8 or row["re"].search("") or not (row["most"] > 0 or row["proof"]):
                     self.faults.append(f"{path}:{line}: needs a pair that is not everything, a reason, and max_mm3 or proof")
-                elif row["proof"] and not (self.root / row["proof"]).is_file():
+                elif not row["proof"] or not (self.root / row["proof"]).is_file() or not (self.root / row["proof"]).stat().st_size:
                     self.faults.append(f"{path}:{line}: proof {row['proof']} is not there")
+                elif row["kind"] not in {"allowed", "as-drawn"}:
+                    self.faults.append(f"{path}:{line}: kind must be allowed or as-drawn")
+                elif row["kind"] == "as-drawn" and not self.maker_proof(row):
+                    self.faults.append(f"{path}:{line}: as-drawn needs a hashed maker file and two named shapes")
                 else:
                     self.rows.append(row)
+
+    def maker_proof(self, row):
+        import hashlib, json
+        try:
+            proof = json.loads((self.root / row["proof"]).read_text())
+            source = self.root / proof["file"]
+            if source.name.endswith((".glb", ".glb.gz")):
+                names={b.name for b in read(source)}
+            else:
+                import re
+                names=set(re.findall(r"'((?:[^']|'')*)'",source.read_text()))
+            return (set(proof["shapes"]) <= names and hashlib.sha256(source.read_bytes()).hexdigest() == proof["sha256"]
+                    and len(set(proof["shapes"])) == 2
+                    and all(isinstance(n, str) and n.strip() for n in proof["shapes"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def find(self, a, b, mm3=None):
         """The reason for this overlap; mm3 None: a pair or limit that only a proof can answer."""
         for r in self.rows:
             if (r["re"].search(f"{a} | {b}") or r["re"].search(f"{b} | {a}")) and (mm3 <= r["most"] if mm3 is not None else r["proof"]):
                 r["hits"] += 1
-                return r["why"]
+                return ("AS DRAWN: " if r["kind"] == "as-drawn" else "") + r["why"]
 
     def unused(self):
         return [f"reasons line {r['line']}: {r['re'].pattern} fits nothing (any more), or the overlap is bigger than it allows" for r in self.rows if not r["hits"]]

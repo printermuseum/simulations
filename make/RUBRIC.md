@@ -72,3 +72,5 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | G | 3 | Nothing private and nothing you may not share; `credit` names the CAD's owner and licence | search of every new file, `.sc` files and G-code included | |
 | | 2 | The viewer shows it: sliders, the print, "Clear view of the nozzle" | `tools/shoot.mjs` screenshots, looked at | the page loading without errors |
 | | 2 | Its card and page | `cards.mjs`, `pages.py --check` | |
+
+For overlap reasons, require a proof file and inspect the ten largest against it. An `as-drawn` contact remains visible on the printer page with the maker’s source shapes; it is never described as clearance. A soft part is not automatically exempt: without a measured deflection model and travel proof, its collision stays open. End stops must touch at the limit and clear 0.5 mm inward. Parts.csv photo citations are checked against a sibling gallery.csv when present; finish that index first.

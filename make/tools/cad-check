@@ -18,7 +18,7 @@ from pathlib import Path
 import kit_python
 
 CLI = os.environ.get("SOLIDCRAFT_CLI") or str(Path(__file__).resolve().parent / "sc")
-LIMIT = int(os.environ.get("CAD_CHECK_TIMEOUT", "7200"))
+LIMIT = int(os.environ.get("CAD_CHECK_TIMEOUT", "0"))
 
 
 def temp_folder():
@@ -28,7 +28,7 @@ def temp_folder():
 
 
 def cli(args):
-    p = subprocess.run([CLI, *args], capture_output=True, text=True, timeout=LIMIT)
+    p = subprocess.run([CLI, *args], capture_output=True, text=True, timeout=None if LIMIT==0 else LIMIT)
     return p.returncode, (p.stderr or p.stdout).strip()
 
 
@@ -37,7 +37,7 @@ def run_script(commands, design=None):
     with temp_folder() as d:
         s, o = Path(d, "s.json"), Path(d, "o.json")
         s.write_text(json.dumps({"commands": commands}))
-        a = ["run", str(s), "--results", "--quiet", "--allow-errors", "--json-out", str(o)]
+        a = ["run", *(["--fail-on-import-warnings"] if any(c["command"]=="file.insert_step" for c in commands) else []), str(s), "--results", "--quiet", "--allow-errors", "--json-out", str(o)]
         if design:
             a += ["--in", str(design)]
         rc, err = cli(a)
@@ -171,7 +171,8 @@ def moving(joints):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="do", required=True)
-    p = sub.add_parser("import"); p.add_argument("step"); p.add_argument("out"); p.add_argument("--up", default="z", choices="yz")
+    p = sub.add_parser("import"); p.add_argument("step"); p.add_argument("out"); p.add_argument("--up", default="z", choices=["x","y","z","-x","-y","-z"]); p.add_argument("--turn",type=float,default=0)
+    p = sub.add_parser("sizes"); p.add_argument("file"); p.add_argument("out", nargs="?")
     p = sub.add_parser("measure"); p.add_argument("file"); p.add_argument("out", nargs="?")
     p = sub.add_parser("compare"); p.add_argument("old"); p.add_argument("new")
     p.add_argument("--tol", type=float, default=0.01); p.add_argument("--changes")
@@ -180,11 +181,18 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.do == "import":
+        if a.up not in ("y","z") or a.turn:
+            from orient_step import orient
+            folder=Path(os.getenv("CAD_WORK_DIR","work"))/"cad-check";folder.mkdir(parents=True,exist_ok=True)
+            upright=folder/(Path(a.step).stem+"-upright.step")
+            orient(a.step,upright,a.up,a.turn);a.step=str(upright);a.up="z"
         out = Path(a.out).resolve(); out.parent.mkdir(parents=True, exist_ok=True)
         def load(**names):
             r = run_script([{"command": "file.insert_step", "params": {"path": str(Path(a.step).resolve()), "up": a.up, **names}},
                             {"command": "file.save", "params": {"path": str(out)}}])
-            return r, bodies_of(out)
+            try: return r, bodies_of(out)
+            except (RuntimeError,subprocess.TimeoutExpired):
+                print(f"The import is saved at {out}; only sizes are missing. Run cad-check sizes {out}",file=sys.stderr); raise
         r, b = load(names="product")
         if one_name([x["name"] for x in b]):      # SolidCraft 0.70 names every body after the top product on some STEPs (MAPPED_ITEM assemblies)
             r, b = load()
@@ -194,7 +202,8 @@ def main(argv=None):
         lo = [min(x["min"][i] for x in b) for i in range(3)]; hi = [max(x["max"][i] for x in b) for i in range(3)]
         print(f"{len(b)} bodies, {' x '.join(f'{hi[i]-lo[i]:.0f}' for i in range(3))} mm, {len(opened)} not solid: {', '.join(opened) or 'none'}")
         return 0
-    if a.do == "measure":
+    if a.do in ("measure","sizes"):
+        if a.do=="sizes" and not a.out: a.out=str(Path(a.file).with_suffix(".bodies.json"))
         t = json.dumps({"bodies": bodies_of(a.file)}, indent=1)
         Path(a.out).write_text(t + "\n") if a.out else print(t)
         return 0
@@ -234,10 +243,19 @@ def main(argv=None):
                     all_v = [x["value"] for x in vals]; all_v[i] = to
                     cmds.append({"command": "joint.drive", "params": {"joint": j["id"], "values": all_v}}); what.append((j.get("name"), to))
         if cmds:
+            # Hold every independent drive in the loop at every exported step.
+            drives={c["params"]["joint"] for c in cmds}
+            home={j["id"]:[v["value"] for v in j["values"]] for j in mv if j["id"] in drives}
+            if any(len(values)!=1 for values in home.values()): raise RuntimeError("motion studies need scalar independent drives; name them in poses.py")
+            states=[];current={j:v[0] for j,v in home.items()}
+            for command in cmds:
+                current={**current,command["params"]["joint"]:command["params"]["values"][0]};states.append(current)
+            study="Check all independent drives"
+            cmds=[{"command":"motion.study","params":{"name":study,"steps":len(states)-1,"keys":[{"joint":j,"points":[[i,state[j]] for i,state in enumerate(states)]} for j in home]}}]+[{"command":"motion.play","params":{"study":study,"step":i}} for i in range(len(states))]
             with temp_folder() as d:
                 f = Path(d, "after.sc")
                 r = run_script(cmds + [{"command": "file.save", "params": {"path": str(f)}}], a.file)
-                for (n, v), x in zip(what, r):
+                for (n, v), x in zip(what, r[1:]):
                     print(f"{n} -> {v}: " + json.dumps({k: x[k] for k in x if k in ("moved", "reason", "value", "values", "stopped_by_loop", "stopped_by_contact")}))
                     if any(x.get(k) for k in ("stopped_by_loop", "stopped_by_contact")):
                         bad.append(f"{n} stopped on the way to {v}")

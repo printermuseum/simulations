@@ -14,6 +14,7 @@ import gzip,json,re,struct,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"make/tools"))
 from motion_schema import reject_unsupported, cable_line
+from contact_checks import lead_inside
 if __name__=="__main__" and len(sys.argv)>1 and not sys.argv[1].startswith("-"):
     _manifest=Path(sys.argv[1])/"motion.json"
     if len(sys.argv)>2 and not sys.argv[2].startswith("-") and Path(sys.argv[2]).is_file():
@@ -76,7 +77,7 @@ def ends(t,faces=None):
         g=g[span<2.6*r]
         if a[g].sum()<.72*np.pi*r*r: continue
         q=t[g].reshape(-1,3); m=(q.max(0)+q.min(0))/2; rim=np.unique(q.round(4),axis=0); rr=np.linalg.norm(rim-m,axis=1); left[g]=False
-        if rr.max()<1.25*r and rr.max()>.8*r:
+        if len(rim[rr>.7*rr.max()]) >= 6 and rr.max()<1.25*r and rr.max()>.8*r:
             if faces is not None: faces.extend(t[g])
             out.append((m,n[i],rim[rr>.7*rr.max()]))
     return r,out
@@ -97,38 +98,49 @@ def inside(p,t):
 def mates(path):
     "wire -> the two parts its ends must reach"
     import csv; out={}
-    for r in csv.DictReader(open(path,newline="")): out.setdefault(r["wire"].strip(),[]).append(r["mate"].strip())
+    for r in csv.DictReader(open(path,newline="")): out.setdefault(r["wire"].strip(),[]).append((r.get("part") if r.get("part", "").strip() not in {"", "-", "?"} else r["mate"]).strip())
     return out
 def same(name,mate):
     "is this part the mate of the table: its own name, or the terminal's after the /"
-    n=re.sub(r"( \(\d+\))+$","",name); return n==mate or "/" in mate and (n==mate.split("/",1)[1] or n==mate.replace("/"," "))
+    n=re.sub(r"(, \d+| \(\d+\))+$","",name); return n==mate or "/" in mate and (n==mate.split("/",1)[1] or n==mate.replace("/"," "))
 def check(d,machine,listing=False,table=None):
     "the faults, as lines of text"
     reject_unsupported(machine,"wire_ends.py")
     P,tri=load(d); reject_unsupported(P["machine"],"wire_ends.py",P); W=machine.get("wires") or {}; are=re.compile(W.get("are",WIRE)); gap=W.get("gap",.5); rules=[[re.compile(x) for x in r] for r in W.get("ends",[])]
-    ax={a:v for a,v in P["machine"]["axes"].items() if "dir" in v and "limits" in v}; places=[{a:v["limits"][0]*(1-f)+v["limits"][1]*f for a,v in ax.items()} for f in (0,.5,1)]
+    ax={a:v for a,v in P["machine"]["axes"].items() if "dir" in v and "limits" in v and (not machine.get("delta") or a in "xyz")}; places=[{a:v["limits"][0]*(1-f)+v["limits"][1]*f for a,v in ax.items()} for f in (0,.5,1)]
     import itertools
     places += [dict(zip(ax,values)) for values in itertools.product(*(v["limits"] for v in ax.values()))]
+    from delta_motion import Delta
+    solver=Delta(machine) if machine.get("delta") else None
     shift=lambda p,at: sum((np.array(ax[a]["dir"],float)*at[a] for a in p["slide"] if a in ax),np.zeros(3))
+    rigid_shift=shift
+    shift=lambda p,at: solver.matrix(p,at)[:3,3] if solver else rigid_shift(p,at)
+    if solver and any(p.get("arm") is not None and re.search(W.get("are",WIRE),p["name"]) for p in P["parts"]): raise ValueError("rotating wires need measured cable curves")
     wires=[p for p in P["parts"] if are.search(p["name"])]; rest=[p for p in P["parts"] if not are.search(p["name"])]; bad=[]; T={}; used=set(); worst=0; cables=0
     box={}; seen={}; want=mates(table) if table else {}
     def landed(name,E,far):
         "far(end number, test on a part's name) -> distance; both mates of the table, in either order"
         if not table or listing: return
-        m=want.get(re.sub(r"( \(\d+\))+$","",name),[])
+        m=want.get(re.sub(r"(, \d+| \(\d+\))+$","",name),[])
         if len(m)!=2: bad.append(f"{name}: {len(m)} ends in the table instead of 2"); return
         D=[[far(e,lambda n,k=k: same(n,k)) for k in m] for e in E]; a,b=(D[0][0],D[1][1]),(D[0][1],D[1][0]); pick,to=(a,m) if max(a)<=max(b) else (b,m[::-1])
         bad.extend(f"{name}: "+(f"{g:.1f} mm from {k}" if g<1e9 else f"no part or lead called {k} (keep it out of \"join\")")+", which the table says it ends on" for g,k in zip(pick,to) if g>gap)
     def tris(p):
         if p["n"] not in T: T[p["n"]]=tri(p); q=T[p["n"]].reshape(-1,3); box[p["n"]]=(q.min(0),q.max(0))
         return T[p["n"]]
+    def rotated(p,at):
+        return tris(p)@solver.matrix(p,at)[:3,:3].T if solver else tris(p)
     caps={}
     for w in wires:
         faces=[]; ends(tris(w),faces); caps[w["n"]]=np.asarray(faces)
     def reach(w,e,p,at):
         "from this end of the wire to the part, in this place of the machine"
-        t=tris(p); s=(shift(w,at)-shift(p,at)).round(6); m,_,rim=e; key=(w["n"],*m,p["n"],*s)
-        if key not in seen: seen[key]=float(distance(rim+s,caps[p["n"]]).min()) if p["n"] in caps and len(caps[p["n"]]) else (np.inf if p["n"] in caps else gauge(t,box[p["n"]],s,m,rim))
+        t=rotated(p,at)
+        s=(shift(w,at)-shift(p,at)).round(6); m,_,rim=e; key=(w["n"],*m,p["n"],*s,*(at.values() if solver else []))
+        if key not in seen: seen[key]=float(distance(rim+s,caps[p["n"]]).min()) if p["n"] in caps and len(caps[p["n"]]) else (np.inf if p["n"] in caps else gauge(t,(t.reshape(-1,3).min(0),t.reshape(-1,3).max(0)),s,m,rim))
+        if re.search(r"(?i)\b(loom|sleeve|jacket)\b", p["name"]) and not re.search(r"(?i)\b(loom|sleeve|jacket)\b",w["name"]):
+            local=(e[0]+s,e[1],e[2]+s)
+            if not lead_inside(local,0,lambda point: inside(point,t)): return float("inf")
         return seen[key]
     def gauge(t,b,s,m,rim):
         lo,hi=b; far=np.linalg.norm(np.maximum(0,np.maximum(lo-m-s,m+s-hi)))
@@ -140,19 +152,32 @@ def check(d,machine,listing=False,table=None):
         return cable_line(c,at)[[0,-1]]
     def into(w,e,x,at):
         "from this end of a wire to the mouth of a bending cable (a loom) whose name fits"
-        m=e[0]+shift(w,at); return [(max(0.,min(np.linalg.norm(q+shift(c,at)-m) for q in cable(c,at))-c["radius"]),c["name"]) for c in P.get("cables",[]) if x.search(c["name"])]
+        m=e[0]+shift(w,at); result=[]
+        for c in P.get("cables",[]):
+            if not x.search(c["name"]): continue
+            line=cable_line(c,at)+shift(c,at)
+            def contains(point):
+                a,b=line[:-1],line[1:]; v=b-a
+                u=np.einsum("ij,ij->i",point-a,v)/np.maximum((v*v).sum(1),1e-12)
+                valid=(u>=-1e-8)&(u<=1+1e-8)
+                return bool(valid.any() and np.linalg.norm(point-a-u[:,None]*v,axis=1)[valid].min() <= c["radius"]+.001)
+            local=(m,e[1],e[2]+shift(w,at))
+            distance_=max(0.,min(float(distance([point-shift(w,at)],tris(w))[0]) for point in line[[0,-1]])-c["radius"])
+            if not lead_inside(local,0,contains): distance_=float("inf")
+            result.append((distance_,c["name"]))
+        return result
     for c in P.get("cables",[]):                         # a cable the viewer bends: its two ends at the same three places
         k=next((i for i,x in enumerate(rules) if x[0].search(c["name"])),None)
         if listing: continue
         if k is None: bad.append(f"{c['name']}: machine.json has no rule for what it ends in (wires.ends)"); continue
-        used.add(k); L=np.array(c["lines"],float); cables+=1
-        landed(c["name"],(0,1),lambda e,f: max(min([0. if inside(m,t) else float(distance([m],t)[0]) for p in rest if f(p["name"]) for m,t in [(cable(c,at)[e]+shift(c,at)-shift(p,at),tris(p))]]
-            +[max(0.,np.linalg.norm(q[0]+shift(w,at)-cable(c,at)[e]-shift(c,at))-c["radius"]) for w in wires if f(w["name"]) for q in ends(tris(w))[1]],default=np.inf) for at in places))
+        used.add(k); cables+=1
+        landed(c["name"],(0,1),lambda e,f: max(min([0. if inside(m,t) else float(distance([m],t)[0]) for p in rest if f(p["name"]) for m,t in [(cable(c,at)[e]+shift(c,at)-shift(p,at),rotated(p,at))]]
+            +[max(0.,float(distance([cable(c,at)[e]+shift(c,at)-shift(w,at)],tris(w))[0])-c["radius"]) for w in wires if f(w["name"]) for q in ends(tris(w))[1]],default=np.inf) for at in places))
         for i,at in enumerate(places):
             now=cable(c,at); G=[]
-            for m in now: G.append([min(((0. if inside(m+s,t) else float(distance([m+s],t)[0]),p["name"]) for p in rest if x.search(p["name"]) for t,s in [(tris(p),shift(c,at)-shift(p,at))]),default=(np.inf,"no such part")) for x in rules[k][1:]])
+            for m in now: G.append([min(((0. if inside(m+s,t) else float(distance([m+s],t)[0]),p["name"]) for p in rest if x.search(p["name"]) for t,s in [(rotated(p,at),shift(c,at)-shift(p,at))]),default=(np.inf,"no such part")) for x in rules[k][1:]])
             for m,g in zip(now,G):                       # a loom's mouth: the wires that come out of it, measured to the middle of their ends, less the loom's radius
-                for j,x in enumerate(rules[k][1:]): g[j]=min([g[j]]+[(max(0.,np.linalg.norm(e[0]+shift(w,at)-m-shift(c,at))-c["radius"]),w["name"]) for w in wires if x.search(w["name"]) for e in ends(tris(w))[1]])
+                for j,x in enumerate(rules[k][1:]): g[j]=min([g[j]]+[(max(0.,float(distance([m+shift(c,at)-shift(w,at)],tris(w))[0])-c["radius"]),w["name"]) for w in wires if x.search(w["name"]) for e in ends(tris(w))[1]])
             pick=min(([G[0][0],G[1][1]],[G[0][1],G[1][0]]),key=lambda q:max(q[0][0],q[1][0])); worst=max(worst,*(g for g,_ in pick if g<=gap),0)
             for m,(g,n) in zip(now,pick):
                 if g>gap: bad.append(f"{c['name']}: its end at {np.round(m,1).tolist()} is {g:.1f} mm from {n} (place {i+1} of 3)")
@@ -173,6 +198,24 @@ def check(d,machine,listing=False,table=None):
         landed(w["name"],E,lambda e,f: max(min([reach(w,e,p,at) for p in P["parts"] if p["n"]!=w["n"] and f(p["name"])]+[g for g,_ in into(w,e,On(f),at)],default=np.inf) for at in places))
         for e,((g,n),i) in zip(E,pick):
             if g>gap: bad.append(f"{w['name']}: its end at {np.round(e[0],1).tolist()} is {g:.1f} mm from {n}"+(f" (place {i+1} of 3)" if i else ""))
+    if table:
+        import csv
+        for row in csv.DictReader(open(table,newline="")):
+            part,mate=(row.get(k,"").strip() for k in ("part","mate"))
+            if not part or part in {"-","?"} or part==mate: continue
+            source=[p for p in P["parts"] if same(p["name"],part)]
+            target=[p for p in P["parts"] if same(p["name"],mate)]
+            if not source or not target:
+                bad.append(f"{row['wire']}: missing terminal {part} or its mate {mate}");continue
+            for at in places:
+                closest=float("inf")
+                for a in source:
+                    for b in target:
+                        ta=rotated(a,at)+shift(a,at);tb=rotated(b,at)+shift(b,at)
+                        value=min(float(distance(ta.reshape(-1,3),tb).min()),float(distance(tb.reshape(-1,3),ta).min()))
+                        if any(inside(q,tb) for q in ta.reshape(-1,3)): value=0
+                        closest=min(closest,value)
+                if closest>gap: bad.append(f"{part}: {closest:.1f} mm from its mate {mate}")
     bad+=[f"wires.ends: no wire is called {r[0].pattern}" for i,r in enumerate(rules) if i not in used and not listing]
     if not listing: print("wire ends: this model has no wires" if not wires and not cables else f"wire ends: {len(wires)} wires and {cables} bending cables, both ends, 3 places: "+(f"{len(bad)} faults" if bad else f"all reach their part, largest gap {worst:.2f} mm")+f" (allowed {gap})")
     return bad

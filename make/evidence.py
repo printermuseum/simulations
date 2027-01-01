@@ -47,13 +47,20 @@ def instances(nodes, rows):
     """The names to count in a mesh. The bodies inside a bought part (a motor's own screws) count as that one part: they are
     found by its name on an assembly level above them, or as PLACE/BODY in a published model."""
     declared={r["name"] for r in rows}
-    whole = {r["name"] for r in rows if r["kind"] in WHOLE}
+    whole = {r["name"] for r in rows if r["kind"] in WHOLE or r["kind"] == "custom"}
     up = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
     out, seen, inside = [], set(), {}
     for i, n in enumerate(nodes):
         if "mesh" not in n:
             continue
         name, top, j = clean(n.get("name", "")), None, up.get(i)
+        if n.get("extras", {}).get("part"):
+            part = clean(n["extras"]["part"])
+            instance = n["extras"].get("instance", part)
+            if instance not in seen:
+                out.append(part); seen.add(instance)
+            if name in declared and name != part: out.append(name)
+            continue
         while j is not None:
             if clean(nodes[j].get("name", "")) in whole:
                 top = j
@@ -128,6 +135,13 @@ def wire_faults(parts, ends):
 
 def audit(path, nodes=None, ends=None):
     rows = table(path, "parts.csv")
+    gallery=path.with_name("gallery.csv")
+    if gallery.exists():
+        with gallery.open(newline="") as f:
+            citations={f"{r['chapter']}.{r['step']}#{r['index']}" for r in csv.DictReader(f)}
+        for row in rows:
+            for citation in re.findall(r"(?i)photo\s+(\d+\.\d+#\d+)",row.get("proof","")):
+                if citation not in citations: yield f"{row['name']}: photo {citation} is not in gallery.csv"
     names = None if nodes is None else instances(nodes, rows)
     if ends:
         yield from wire_faults(rows, table(ends, "wire-ends.csv"))

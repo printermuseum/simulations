@@ -92,7 +92,8 @@ class MeshChecks(unittest.TestCase):
     def test_overlap_reasons(self):
         save(self.d / "m.glb", {"Plate": box((40, 40, 4), (0, 0, 0)), "Screw": rod(2, 10, (5, 0, 0)), "Nut": box((8, 8, 3), (5, 0, 3))})
         r = self.d / "r.csv"
-        ask = lambda *rows: (r.write_text("\n".join(["pair,max_mm3,reason,proof", *rows]) + "\n"), self.overlap("--reasons", r))[1]
+        (self.d/"contact.txt").write_text("fixture contact independently measured")
+        ask = lambda *rows: (r.write_text("\n".join(["pair,max_mm3,reason,proof", *(row+"contact.txt" if row.endswith(",") else row for row in rows)]) + "\n"), self.overlap("--reasons", r))[1]
         rc, out = ask(r"Plate \| Screw,51,the thread is drawn in its hole,", r"Plate \| Nut,33,the nut is pressed in here,", r"Nut \| Screw,40,thread in its nut,")
         self.assertEqual(rc, 0, out)
         rc, out = ask(r"Plate \| Screw,20,the thread is drawn in its hole,", r"Plate \| Nut,33,the nut is pressed in here,", r"Nut \| Screw,40,thread in its nut,")
@@ -204,9 +205,10 @@ class MeshChecks(unittest.TestCase):
         hook = {"Hook": box((2, 8, 8), (30, 12, 8))}
         d = self.machine(hook)
         r = d / "reasons.csv"
-        r.write_text("pair,max_mm3,reason,proof\nCarriage \\| Hook,500,the hook is a spring and gives way,\n")
+        (d/"contact.txt").write_text("fixture spring contact measured")
+        r.write_text("pair,max_mm3,reason,proof\nCarriage \\| Hook,500,the hook is a spring and gives way,contact.txt\n")
         self.assertEqual(tool("sweep", d, "--reasons", r)[0], 0)
-        r.write_text("pair,max_mm3,reason,proof\nCarriage \\| Hook,5,the hook is a spring and gives way,\n")
+        r.write_text("pair,max_mm3,reason,proof\nCarriage \\| Hook,5,the hook is a spring and gives way,contact.txt\n")
         self.assertEqual(tool("sweep", d, "--reasons", r)[0], 1)         # more than was excused
         r.write_text("pair,max_mm3,reason,proof\n.*,500,everything is fine here,\n")
         self.assertEqual(tool("sweep", d, "--reasons", r)[0], 1)
@@ -278,7 +280,8 @@ class MeshChecks(unittest.TestCase):
     def test_cold_68_contact_allowance_has_a_ceiling(self):
         import meshlib
         r=self.d/"reasons.csv"
-        r.write_text("pair,max_mm3,reason,proof\nRibbon A \\| Ribbon B,2,folded together at the connector,\n")
+        (self.d/"contact.txt").write_text("fixture contact measured")
+        r.write_text("pair,max_mm3,reason,proof\nRibbon A \\| Ribbon B,2,folded together at the connector,contact.txt\n")
         reasons=meshlib.Reasons(r)
         self.assertTrue(reasons.find("Ribbon A","Ribbon B",1))
         self.assertIsNone(reasons.find("Ribbon A","Ribbon B",300))

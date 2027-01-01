@@ -124,14 +124,22 @@ def main():
                 res.append(result)
             continue
         at=np.linspace(j["from"],j["to"],j.get("steps",17)); at2=np.linspace(j["from2"],j["to2"],j.get("steps2",9)) if "by2" in j else [None]; rows=[]
+        fast_key=hashlib.sha256(json.dumps([stamp,j,hashlib.sha256(Path(__file__).read_bytes()).hexdigest()]).encode()).hexdigest()[:24]
+        fast_file=work/(fast_key+"-fast.json")
+        cached=json.loads(fast_file.read_text()) if o.fast and fast_file.exists() else None
         with tempfile.TemporaryDirectory(dir=work) as T:
-            if o.fast:
+            if cached is not None:
+                rows=cached["rows"]
+                if hashlib.sha256(json.dumps(rows).encode()).hexdigest()!=cached["sha256"]: sys.exit("cached cable shapes changed; remove the invalid fast cache and run again")
+                print(j["name"],"validated fast shapes kept from before",flush=True)
+            elif o.fast:
                 if "end_direction" not in j: sys.exit(f"{j['name']}: --fast needs end_direction")
                 solve=lambda v,v2: bend(ends(j,v,v2)[0],j["start"][1],ends(j,v,v2)[1],j["end_direction"],j["length"])
                 two=[(at[0],at2[0]),(at[-1],at2[-1])]; off=[max(np.linalg.norm(P-q,axis=1).min() for q in solve(*p)) for p,P in zip(two,solidcraft(o.design,j,two,T))]
                 print(f"{j['name']}: {max(off):.1f} mm from SolidCraft's shape at the two far ends",flush=True)
                 if max(off)>2: sys.exit("more than 2 mm: check length and directions, or run without --fast")
                 rows=[[solve(v,v2).round(2).tolist() for v in at] for v2 in at2]
+                fast_file.write_text(json.dumps(dict(rows=rows,sha256=hashlib.sha256(json.dumps(rows).encode()).hexdigest())))
             else:
                 for v2 in at2:
                     keep=work/(hashlib.sha256(json.dumps([stamp,j,v2]).encode()).hexdigest()[:16]+".json")
