@@ -5,12 +5,14 @@ from pathlib import Path
 
 def reject_unsupported(machine, tool, motion=None):
     if machine.get('delta') or machine.get('towers'):
-        raise SystemExit(f"delta: this tool can't, use the viewer for inspection; delta checking tools are pending. ({tool})")
+        d=machine.get('delta')
+        if not isinstance(d,dict) or not isinstance(d.get('towers'),list) or len(d['towers'])!=3 or not d.get('rod',0)>0:
+            raise SystemExit(f"delta: this tool can't, use machine.delta.towers from the public viewer; legacy machine.delta is not supported. ({tool})")
     # These viewer effects alter geometry outside the rigid-part motion rules.
-    pending = [k for k in ('panels', 'chains', 'belts', 'routedBelts', 'sleeve', 'tape', 'narrow') if machine.get(k)]
+    pending = [k for k in ('panels', 'chains', 'routedBelts', 'sleeve', 'tape', 'narrow') if machine.get(k)]
     if motion:
         pending += [f"cable {c.get('name', '?')}: {k}" for c in motion.get('cables', [])
-                    for k in ('route', 'channel', 'bow', 'guide') if c.get(k) is not None]
+                    for k in ('route', 'channel', 'guide') if c.get(k) is not None]
     if pending:
         raise SystemExit(f"{tool}: NOT CHECKED: {', '.join(pending)}; use the viewer and an independent travel check before publication")
 
@@ -29,6 +31,9 @@ def verify_poses(folder, metadata):
 def cable_line(c, q):
     """The viewer's legacy, grid and offset formats, with clamping at the ends."""
     import numpy as np
+    if "bow" in c:
+        from delta_motion import viewer_cable
+        return viewer_cable(c,q)
     def blend(ticks, value, lines):
         value = np.clip(value, ticks[0], ticks[-1])
         i = min(len(ticks)-1, max(1, int(np.searchsorted(ticks, value))))

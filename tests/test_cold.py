@@ -126,7 +126,7 @@ class Cold(unittest.TestCase):
 
     def test_84_pages_check_never_writes(self):
         source=self.d/'collection';source.mkdir();site=self.d/'site'
-        def run(*args):return subprocess.run([sys.executable,str(KIT/'tools/pages.py'),'--collection',str(source),'--out',str(site),*args],capture_output=True,text=True)
+        def run(*args):return subprocess.run([sys.executable,str(KIT/'tools/pages.py'),'--collection',str(source),'--out',str(site),'--site','https://example.invalid/',*args],capture_output=True,text=True)
         p=run();self.assertEqual(p.returncode,0,p.stderr)
         snapshot={str(p.relative_to(site)):(p.read_bytes(),p.stat().st_mtime_ns) for p in site.rglob('*') if p.is_file()}
         p=run('--check');self.assertEqual(p.returncode,0,p.stdout+p.stderr)

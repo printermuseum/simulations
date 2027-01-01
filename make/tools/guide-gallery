@@ -4,7 +4,7 @@
 Give the guide's saved pages in reading order (browser "Save page", or curl): each file is a chapter. Two kinds of page are read: those that carry
 their steps as data (Prusa and other guides made with the same shop software), and plain pages, where a heading begins a step and each picture
 under it counts, at its biggest size. --base: the page's own address, when its picture links are relative.
---fetch also downloads the originals into WORK/downloads/guide, a quarter second apart, with size and sha256. They are the maker's: keep them private.
+--fetch also downloads the originals into WORK/downloads/guide, two seconds apart, with size and sha256. They are the maker's: keep them private.
 Run again: "observed" and "branch" you wrote stay, and photos that are there are not fetched again. Then make/tools/contact-sheet.
 Says how many steps and photos each page gave: compare that with the page itself. Exit 1 when a page gives none or a download fails."""
 import sys
@@ -69,11 +69,11 @@ class Plain(HTMLParser):
         if tag in ("h1", "h2", "h3", "h4"):
             self.head = ""
         if tag == "a":
-            self.link = a.get("href") if re.search(r"\.(jpe?g|png|webp)(\?|$)", a.get("href") or "", re.I) else None
+            self.link = a.get("href") if re.search(r"\.(jpe?g|png|webp|gif)(\?|$)", a.get("href") or "", re.I) else None
         if tag == "img":
             sizes = [(float((x.split() + ["0w"])[1][:-1] or 0), x.split()[0]) for x in (a.get("srcset") or a.get("data-srcset") or "").split(", ") if x.strip()]
             u = self.link or (max(sizes)[1] if sizes else a.get("data-src") or a.get("src"))
-            if u and not u.startswith("data:") and not re.search(r"\.svg(\?|$)", u, re.I) and u not in self.steps[-1][2]:
+            if u and not u.startswith("data:") and not re.search(r"\.svg(\?|$)", u, re.I):
                 self.steps[-1][2].append(u)
 
     def handle_endtag(self, tag):
@@ -100,7 +100,7 @@ def steps(page):
         return s
     p = Plain()
     p.feed(page)
-    return [x for x in p.steps if x[2]]
+    return [x for x in p.steps if x[0] or x[1] or x[2]]
 
 
 def main():
@@ -122,7 +122,7 @@ def main():
         for n, (title, lines, pictures) in enumerate(S, 1):
             texts[f"{ch}.{n}"] = dict(title=title, lines=lines)
             for i, u in enumerate(pictures, 1):
-                u = urljoin(o.base, u)
+                u = urljoin(o.base, u) if o.base else (page.parent/u).resolve().as_uri() if not re.match(r"^[a-z]+:",u) else u
                 end = re.search(r"\.(jpe?g|png|webp|gif)(\?|$)", u, re.I)
                 r = dict.fromkeys(FIELDS, "") | dict(chapter=ch, step=n, index=i, url=u, file=f"downloads/guide/{ch}.{n:02}-{i}.{end[1].lower() if end else 'jpg'}")
                 rows.append(r | {k: v for k, v in old.get((str(ch), str(n), str(i), u), {}).items() if k in ("branch", "observed", "resolution", "sha256")})
@@ -136,14 +136,16 @@ def main():
             p.parent.mkdir(parents=True, exist_ok=True)
             try:
                 if not p.exists():
-                    q = urllib.request.Request(r["url"], headers={"User-Agent": "Mozilla/5.0"})
+                    q = urllib.request.Request(r["url"], headers={"User-Agent": "printermuseum-guide-gallery/1.0"})
                     data = urllib.request.urlopen(q, timeout=60).read()
                     p.write_bytes(data)
-                    time.sleep(.25)
+                    time.sleep(2)
                 with Image.open(p) as im:
                     r["resolution"] = f"{im.width}x{im.height}"
                 r["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()
             except (OSError, ValueError) as e:
+                if getattr(e,"code",None)==429:
+                    print("STOP: server asks for fewer requests; retry later"); return 1
                 bad += 1
                 print(f"FAILED {r['url']}: {e}")
     o.out.mkdir(parents=True, exist_ok=True)

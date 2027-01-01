@@ -1,17 +1,20 @@
 # Stage 4: motion
 
-Give each axis its real joint: a slider per axis, turning motor shafts, pulleys, idlers and screws, tied at the true ratio (a 20 tooth GT2 pulley is 40 mm a turn; a screw's own lead). CoreXY: one helper per motor carries the sum of X and Y. Save with every joint at 0. Record each drive ratio as teeth or measured pitch diameters (screws: lead); compare those measurements with the modeled parts, then compare the resulting ratio with the joint. A typed ratio checked against itself is no proof.
-**A belt** is one part, a plain band whose clamped ends ride with the carriage or the bed. The viewer draws the teeth and lets the rest run round the pulleys (`machine.belts` in ADDING.md), so draw it that way now.
-Work out each limit from the faces that meet and set it. Compare with the published build volume and explain any difference.
+Use the real joints and ratios. Straight axes use sliders; CoreXY has a helper per motor carrying X plus or minus Y. Deltas use the viewer’s `machine.delta.towers` and arm rules (ADDING.md); never the old second delta format. Save every drive at 0. Count the drawn pulley’s teeth: teeth × pitch × steps/mm must equal motor steps/turn; screws use measured lead.
 
-Run cad-check motion in every configuration. It shows that the joints go and come back, **not** that the way is free: that is the sweep, on the mesh, without SolidCraft. Copy make/template/machine.json to WORK/moves.json with this machine's axes and limits (no "join", "replace" or "wires" yet), then
+A belt is a plain band, clamped ends riding with their carriage. Set its direction and measured pitch in machine.belts. Teeth and motion come from the viewer.
+
+Set limits from meeting faces, compare with the published volume, explain differences. At each end stop the moving part touches the lever at the limit and clears it 0.5 mm before. Put axis, end, moving and switch names in `stop_contacts`; reasons cannot replace this test.
+
+Run cad-check motion in each configuration. For loops set every independent drive at once with `motion.study` and `motion.play`; poses.py does this. Check the jointed export with overlap-check at home.
 
 ```
 tools/poses.py PRINTER-moves.sc WORK/poses x=SLIDER:5,-100 y=SLIDER:5,100 z=SLIDER:5,150
 tools/build_model.py WORK/poses WORK/moves.json WORK/moves
-make/tools/sweep WORK/moves --plant                            it must find the planted block
+make/tools/sweep WORK/moves --plant
 make/tools/sweep WORK/moves --reasons WORK/sweep-reasons.csv --out WORK/sweep.json
 ```
 
-Every collision is fixed or has its reason with a size (`overlap-check --help`). It also proves each limit: clear at it, and 1 mm past it something meets. Repeat it after step 5 with the wires and cables in. Check that no cut or feature stays behind when its part moves.
-Done when stage 4 passes.
+For a delta, poses.py takes `--machine MACHINE.json --points POINTS.json`, with delta.drives naming all joints; points are Cartesian XYZ objects. Sweep uses the same viewer solver, tower limits and delta.walls to report panel-limited room. `--part K/N` slices a long grid; an incomplete slice is never a pass. Inspect the whole room, including its edge.
+
+Every collision needs a size and proof file. Maker contacts use `kind=as-drawn`, hashed maker file and named shapes; show them in `maker_contacts` on the page. They remain contacts, not claims of clearance. Limits must be clear and meet 1 mm past. Repeat with wiring; nothing may stay behind when its part moves. Stage 4 must pass.

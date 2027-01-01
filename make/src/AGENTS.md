@@ -26,7 +26,7 @@ answer from that account is the project's decision, though GitHub labels it only
 Do this before any other work. Post in the owner's name only after showing the exact text and getting a yes.
 
 1. **Pick.** `PRINTERS.md` says what is free. If the owner named no printer, offer three free ones with whole-machine CAD. A printer with CAD may still need its simulation, wiring or board.
-2. **Look.** Read the table and every comment on [the issue]({{tool_repo_url}}/issues/1), and the open pull requests of the collection. Taken in the last few days: offer another one, or ask there to share it. The first comment has it.
+2. **Look.** Read the table and every comment on [the issue]({{tool_repo_url}}/issues/1), and the open pull requests of the collection. No network or account: record that the claim check is pending, with the date, and continue read-only with an unposted claim. Taken in the last few days: offer another one, or ask there to share it. The first comment has it.
 3. **Claim.** One comment there: "Taking PRINTER, VERSION: CAD" (or simulation, wiring, board). That is all, no form. If the owner said yes and `gh` is signed in: `gh issue comment 1 -R {{tool_slug}} --body "..."`. Else give the owner the line and the link. No answer from the owner: go on, and put the unposted claim at the top of QUESTIONS.md.
 4. **Show.** With the first good file, prepare a draft pull request in the collection, from a fork under the owner's own account, with "Allow edits by maintainers" on. Title: "PRINTER: CAD" or "PRINTER: simulation". Push to it after each step and say in its text which steps are done.
 5. **Two pull requests.** CAD first (parts, motion, wiring), then the simulation. Good CAD does not wait for its firmware.
@@ -38,7 +38,7 @@ Do this before any other work. Post in the owner's name only after showing the e
 2. Do they have one here? If yes: photos, and measurements you may ask for later. Never ask for what a public source already says.
 3. Which firmware should move it: the maker's own file, or their own (then ask for the config folder; remove names, addresses and passwords before anything is published).
 
-**Nobody answers?** For a named machine use stock equipment, the newest revision with open files within the requested version, maker firmware and no physical unit unless supplied. Record choices under “Chosen without the owner” in NOTES.md. Put notices and unanswered questions in WORK/QUESTIONS.md. Use `unknown` for unavailable effort. If no independent reader is available, mark review pending and hand off at that checkpoint.
+**Nobody answers?** For a named machine use stock equipment, the newest revision with open files within the requested version, maker firmware and no physical unit unless supplied. Record choices under “Chosen without the owner” in NOTES.md. Put notices and unanswered questions in WORK/QUESTIONS.md. Record unavailable effort or a mismatch with the requested model under these choices; use `unknown` for unavailable effort. If no independent reader is available, mark review pending and hand off at that checkpoint.
 
 Ask nothing else up front. Later, ask only when a choice changes the result and no source settles it. Put the questions in one list and go on with everything that does not depend on them.
 
@@ -62,12 +62,12 @@ Each step has a prompt in `make/prompts/` that says it in full, and a stage in `
 | 2 | Parts: every part with its real shape | `02-parts.md` | shared library, baseline CAD |
 | 3 | Assembly: in place, joined to what it is bolted to, every fastener | `03-assembly.md` | `PRINTER-assembly.sc` |
 | 4 | Motion: axes, screws, belts, pulleys at true ratios; limits where parts meet | `04-motion.md` | `PRINTER-moves.sc` |
-| 5 | Wiring: every wire from connector to connector; cables between moving parts solved over the travel | `05-wiring.md` | `PRINTER-wired.sc` |
+| 5 | Wiring: ties, clips, shields and labels before the sweep; every wire from connector to connector; cables between moving parts solved over the travel | `05-wiring.md` | `PRINTER-wired.sc` |
 | 6 | Looks: colours, threads, letters; matched photo views side by side | `06-looks.md` | `pictures/` |
 | 7 | Firmware run: the real firmware on a simulated board prints a file | `07-firmware.md` | `events.jsonl`, the G-code |
 | 8 | Publish: model, run, pages, licence lines | `08-publish.md` | the printer's `{{model}}/` and `{{simulation}}/` |
 
-After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/prompts/checker.md`: a new session that did not build it, given the files and not your opinion of them. Deal with every finding, or show with a number or a picture why it is wrong.
+After step 1 (tables and planned places against photos), and steps 3, 5, 6 and 8, have **a second reader** check the work with `make/prompts/checker.md`: a new session that did not build it, given the files and not your opinion of them. Deal with every finding, or show with a number or a picture why it is wrong.
 
 ## Rules that hold in every step
 
@@ -90,7 +90,7 @@ After steps 3, 5, 6 and 8, have **a second reader** check the work with `make/pr
 - **Hide the helpers as the last step before you save.** Route guides show as orange lines, joints as blue markers, and parts added late bring theirs back: `browser.visibility` with `{"folder":"routes","visible":false}`, then `"joints"`.
 - **A controller is never a flat slab.** Copper, white printing, chips with legs and real connectors, from the maker's board files or a photo. Wires over it lie down and are bundled; none crosses it in the air like a bar.
 - Soft and small shapes (feet, grommets, sleeves, ties) are looked up in a photo like everything else.
-- **Never draw a part the library has.** Clone [printer-parts]({{parts_url}}) beside the collection and search its `parts.json` first: hot ends, extruders, boards, fans, plugs, feet, couplers, screws of the lift. Insert the match as a **link** into that clone, with its configuration row, never as a copy: one better hot end there then reaches every printer.
+- **Compare the library part with your photo first: another kind is another part.** Clone [printer-parts]({{parts_url}}) beside the collection and search its `parts.json` first: hot ends, extruders, boards, fans, plugs, feet, couplers, screws of the lift. Insert the match as a **link** into that clone, with its configuration row, never as a copy: one better hot end there then reaches every printer.
 - Not in the library: SolidCraft's own fasteners and ordering code parts, then the maker's CAD, then draw it once as a library part and offer it there in its own pull request. A better version replaces the library's part; it never becomes a second one in a printer.
 - List in REPORT.md every bought part that is not a library link, and why.
 - Threads are rendered on the face of the shaft or hole, never cut.

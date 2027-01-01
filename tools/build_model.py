@@ -63,6 +63,13 @@ def rolling(k,W0,a):
 print("each axis moves, per unit of its joint:",{a:next((((w[k][1]-W0)[:3,3]/v).round(6).tolist() for k,(i,W0) in H.items() if "mesh" in N[i] and k in w and np.allclose(w[k][1][:3,:3],W0[:3,:3],atol=1e-5) and np.abs((w[k][1]-W0)[:3,3]).max()>.01),None) for a,v,w in poses if v==first[a]})
 CAB=Path(MF).with_name("cables.json"); CAB=json.loads(CAB.read_text()) if CAB.exists() else []; live={c["name"] for c in CAB}   # cables that bend (tools/cables.py): the viewer draws them
 reject_unsupported(M,"build_model.py",{"cables":CAB})
+from delta_motion import Delta
+DELTA=Delta(M) if M.get("delta") else None
+delta_poses=[(p["q"],worlds(p["nodes"])) for p in P["poses"] if "q" in p]
+if DELTA and not delta_poses: sys.exit("delta: poses.json needs simultaneous Cartesian poses; run poses.py --machine MACHINE --points POINTS.json")
+if DELTA:
+    coordinates=np.array([[q.get(a,0) for a in "xyz"] for q,_ in delta_poses])
+    if np.linalg.matrix_rank(coordinates)<3 or not any(np.count_nonzero(row)>1 for row in coordinates): sys.exit("delta poses must exercise X, Y and Z independently and together")
 parts=[]; worst=0; count=collections.Counter(); names={}
 for k,(i,W0) in H.items():
     if "mesh" not in N[i]: continue
@@ -81,7 +88,14 @@ for k,(i,W0) in H.items():
     drawn=k in M.get("belongs_to_z",[])                  # redrawn by the CAD at each pose, not moved (a belt)
     if drawn: r["slide"]=["z"]
     if rides is not None: r["slide"]=list(rides)
-    for a,v,w in poses:
+    if DELTA:
+        candidates=list(DELTA.candidates()) if rides is None else [{"slide":list(rides)}]
+        if explicit: candidates=[{**rule,"spin":explicit} for rule in candidates if "arm" not in rule]
+        def error(rule):
+            return max(float(np.abs((DELTA.matrix(rule,q)@W0-w[k][1])@np.array([[0,5,0,0],[0,0,5,0],[0,0,0,5],[1,1,1,1]]))[:3].max()) if k in w else float("inf") for q,w in delta_poses)
+        best=min(candidates,key=error); difference=error(best); worst=max(worst,difference); r.update(best)
+        if difference>.02: print("delta motion differs from CAD",k,difference)
+    for a,v,w in ([] if DELTA else poses):
         if k not in w or rides is not None: continue
         d=w[k][1]@np.linalg.inv(W0); t=not np.allclose(d[:3,:3],np.eye(3),atol=1e-5)
         if not t and a in M["axes"] and a!="e" and np.abs(d[:3,3]).max()>.01 and a not in r["slide"] and not button: r["slide"].append(a)
@@ -97,8 +111,9 @@ for k,(i,W0) in H.items():
     for form,rx in (M["occurrence_names"].items() if isinstance(M.get("occurrence_names"),dict) else [("PLACE",M.get("occurrence_names"))]):
         if rx and re.search(rx,path): r["name"]="/".join(path.split("/")[-2:]) if form=="PLACE/BODY" else path.split("/")[-2]; break       # a shared body takes the name of its place: a screw of the removable fan and one of the frame
     if any("paths" in g for g in M.get("show",{}).values()): r["show"]=[n for n,g in M["show"].items() if re.search(g["paths"],path)]
+    r["part"]=next((x for x in reversed(path.split("/")[:-1]) if x),r["name"]); r["instance"]="/".join(k.split("/")[:-1]) or k
     r["path"]=path; parts.append(r); count["+".join(r["slide"])+("/spin "+r["spin"]["by"] if "spin" in r else "")]+=1
-    for a,v,w in poses:                                  # this rule against the CAD's own place at every pose
+    for a,v,w in ([] if DELTA else poses):             # this rule against the CAD's own place at every pose
         if k not in w or lever or button or drawn or a not in M["axes"]: continue
         if rides is not None and np.allclose(w[k][1],W0,atol=1e-5): continue     # redrawn in place by the CAD, its placement says nothing; one the CAD does move must follow its rule
         s=r.get("spin"); n8=s and (s["rate"] if s["by"]==a else s.get("also",{}).get(a)); T=spun(s,v*n8) if n8 else np.eye(4)
@@ -106,7 +121,7 @@ for k,(i,W0) in H.items():
         q=np.abs((T@W0-w[k][1])@np.array([[0,5,0,0],[0,0,5,0],[0,0,0,5],[1,1,1,1]]))[:3].max(); worst=max(worst,q)     # its own zero point and 5 mm out along each side
         if q>.02: print("differs",k,a,v,round(q,3))
 still=[a for a,v in M["axes"].items() if "limits" in v and a!="e" and not any(a in r["slide"] for r in parts)]
-if still: sys.exit(f"no part moves with {', '.join(still)}: make a pose of it (tools/poses.py), driving the slider itself")
+if still and not DELTA: sys.exit(f"no part moves with {', '.join(still)}: make a pose of it (tools/poses.py), driving the slider itself")
 # ---- a clean file: only meshes, no names from the CAD, plain shapes of our own for the parts in "replace"
 def acc(i):
     a=G["accessors"][i]; v=G["bufferViews"][a["bufferView"]]
@@ -156,6 +171,10 @@ if JOIN:
         g=re.search(JOIN["paths"],p["path"]); ok=g and p["name"] not in JOIN.get("keep",[]) and not p["slide"] and "spin" not in p
         (joined.setdefault(g[1],[]) if ok else rest).append(p)
     parts[:]=rest
+paint_hits={i:0 for _,i in PAINT}
+for p in parts+[p for ps in joined.values() for p in ps]:
+    ink=next((i for pattern,i in PAINT if pattern.search(p["path"])),None)
+    if ink is not None: paint_hits[ink]+=1
 cache={}; replaced=collections.Counter()
 for p in parts:
     me=N[p["n"]]["mesh"]; ink=next((i for x,i in PAINT if x.search(p["path"])),None); rule=next((r for r in M.get("replace",[]) if re.fullmatch(r["match"],p["name"]) and re.search(r.get("path",""),p["path"])),None); p.pop("path")
@@ -169,7 +188,7 @@ for p in parts:
             prims.append({"attributes":{"POSITION":put(x,34962,"VEC3"),"NORMAL":put(nn,34962,"VEC3",normal=True)},"indices":put(ix,34963,"SCALAR"),"material":q.get("material",0) if ink is None else ink})
             if rule: break
         g2["meshes"].append({"primitives":prims}); cache[me,ink]=len(g2["meshes"])-1
-    g2["nodes"].append({"name":p["name"],"mesh":cache[me,ink],"matrix":p["m"]}); p["n"]=len(g2["nodes"])-1
+    g2["nodes"].append({"name":p["name"],"extras":{"part":p["part"],"instance":p["instance"]},"mesh":cache[me,ink],"matrix":p["m"]}); p["n"]=len(g2["nodes"])-1
 baked={}
 for board in M.get("boards",[]):                         # "artwork": copper, mask and print of a real board as pictures (view/board.js) instead of its flat faces; the colours' numbers change with every export
     if not (art:=board.get("artwork")): continue
@@ -185,12 +204,14 @@ for name,ps in joined.items():
         T=np.array(p["m"]).reshape(4,4).T
         for q in G["meshes"][N[p["n"]]["mesh"]]["primitives"]:
             if name in baked and q["material"] in baked[name]: continue
-            x,nn,ix=acc(q["attributes"]["POSITION"]),acc(q["attributes"]["NORMAL"]),acc(q["indices"]).ravel(); L=by.setdefault(q.get("material",0),[[],[],[],0])
+            x,nn,ix=acc(q["attributes"]["POSITION"]),acc(q["attributes"]["NORMAL"]),acc(q["indices"]).ravel(); ink=next((i for x,i in PAINT if x.search(p["path"])),q.get("material",0)); L=by.setdefault(ink,[[],[],[],0])
             L[0].append((x@T[:3,:3].T+T[:3,3]).astype(np.float32)); L[1].append((nn@T[:3,:3].T).astype(np.float32)); L[2].append(ix.astype(np.uint32)+L[3]); L[3]+=len(x)
     prims=[{"attributes":{"POSITION":put(np.vstack(x),34962,"VEC3"),"NORMAL":put(np.vstack(nn),34962,"VEC3",normal=True)},"indices":put((lambda i:i.astype(np.uint16) if i.max()<65536 else i)(np.concatenate(ix)),34963,"SCALAR"),"material":k} for k,(x,nn,ix,_) in by.items()]
-    g2["meshes"].append({"primitives":prims}); I=np.eye(4).ravel().tolist(); g2["nodes"].append({"name":name,"mesh":len(g2["meshes"])-1,"matrix":I}); r={"n":len(g2["nodes"])-1,"name":name,"m":I,"slide":[]}
+    g2["meshes"].append({"primitives":prims}); I=np.eye(4).ravel().tolist(); g2["nodes"].append({"name":name,"extras":{"part":name,"instance":name},"mesh":len(g2["meshes"])-1,"matrix":I}); r={"n":len(g2["nodes"])-1,"name":name,"part":name,"instance":name,"m":I,"slide":[]}
     if "show" in ps[0]: r["show"]=ps[0]["show"]
     parts.append(r)
+for pattern, ink in PAINT:
+    if not paint_hits[ink]: print(f"WARNING: paint {pattern.pattern} colours nothing")
 up=[1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1]; scale=[v*(.001 if k<12 else 1) for k,v in enumerate(up)]      # glTF wants metres, Y up
 g2["nodes"].append({"name":M["title"],"matrix":scale,"children":list(range(len(parts)))}); g2["scenes"][0]["nodes"]=[len(g2["nodes"])-1]
 while len(out)%4: out.append(0)

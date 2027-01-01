@@ -10,73 +10,106 @@
  "progress": {
   "printrbot/play": {
    "who": "museum",
-   "state": "yyyy.",
-   "note": "last looks: plugs, screws",
+   "state": "yyyyy",
+   "note": "",
    "links": {
-    "model and prints": "https://raykholo.github.io/printer-simulations/"
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-play/",
+    "print": "https://printermuseum.github.io/printrbot-models/sims/printrbot-play-benchy/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-play/"
    }
   },
   "e3d/toolchanger": {
    "who": "museum",
-   "state": "yy...",
+   "state": "yyy.y",
    "note": "",
    "links": {
-    "model": "https://raykholo.github.io/printer-simulations/view/?model=e3d-toolchanger"
+    "model": "https://printermuseum.github.io/e3d-models/models/e3d-toolchanger/",
+    "guide": "https://printermuseum.github.io/e3d-models/guides/e3d-toolchanger/"
    }
   },
   "creality/cr-10": {
    "who": "museum",
-   "state": "yyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/creality-models/models/cr-10/",
+    "guide": "https://printermuseum.github.io/creality-models/guides/cr-10/"
+   }
   },
   "creality/ender-3": {
    "who": "museum",
-   "state": "yyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/creality-models/models/ender-3/",
+    "guide": "https://printermuseum.github.io/creality-models/guides/ender-3/"
+   }
   },
   "ultimaker/original-plus": {
    "who": "museum",
-   "state": "yyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-original-plus/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-original-plus/"
+   }
   },
   "ultimaker/original": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyyyy",
    "note": "",
-   "links": {}
+   "links": {
+    "print": "https://printermuseum.github.io/ultimaker-models/sims/ultimaker-original-benchy/",
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-original/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-original/"
+   }
   },
   "printrbot/simple-metal": {
    "who": "museum",
-   "state": "yyw..",
+   "state": "yyyyy",
    "note": "",
-   "links": {}
+   "links": {
+    "print": "https://printermuseum.github.io/printrbot-models/sims/simple-metal-benchy/",
+    "model": "https://printermuseum.github.io/printrbot-models/models/simple-metal/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/simple-metal/"
+   }
   },
   "printrbot/simple-makers-kit": {
    "who": "museum",
-   "state": "wyw..",
-   "note": "the 1405",
-   "links": {}
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-simple-1405/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-simple-1405/"
+   }
   },
   "printrbot/jr-v2": {
    "who": "museum",
-   "state": "yyw..",
-   "note": "the 1402",
-   "links": {}
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-jr-1402/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-jr-1402/"
+   }
   },
   "printrbot/lc": {
    "who": "museum",
-   "state": "yyw..",
+   "state": "yyyyy",
    "note": "",
-   "links": {}
+   "links": {
+    "print": "https://printermuseum.github.io/printrbot-models/sims/printrbot-lc-benchy/",
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-lc/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-lc/"
+   }
   },
   "printrbot/metal-plus": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/printrbot-models/models/metal-plus/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/metal-plus/"
+   }
   },
   "printrbot/simple-pro": {
    "who": "museum",
@@ -92,44 +125,63 @@
   },
   "makerbot/thing-o-matic": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyyyy",
    "note": "",
-   "links": {}
+   "links": {
+    "print": "https://printermuseum.github.io/makerbot-models/sims/thing-o-matic-benchy/",
+    "model": "https://printermuseum.github.io/makerbot-models/models/thing-o-matic/",
+    "guide": "https://printermuseum.github.io/makerbot-models/guides/thing-o-matic/"
+   }
   },
   "makerbot/cupcake-cnc": {
    "who": "museum",
-   "state": "www..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/makerbot-models/models/cupcake/",
+    "guide": "https://printermuseum.github.io/makerbot-models/guides/cupcake/"
+   }
   },
   "kossel/mini-kossel": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/other-models/models/kossel-mini/",
+    "guide": "https://printermuseum.github.io/other-models/guides/kossel-mini/"
+   }
   },
   "jubilee/jubilee": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/other-models/models/jubilee/",
+    "guide": "https://printermuseum.github.io/other-models/guides/jubilee/"
+   }
   },
   "reprap/huxley": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/reprap-huxley/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/reprap-huxley/"
+   }
   },
   "reprap/mendel": {
    "who": "museum",
-   "state": "wyw..",
+   "state": "yyy.y",
    "note": "",
-   "links": {}
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/reprap-mendel/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/reprap-mendel/"
+   }
   },
   "prusa/mk2s": {
    "who": "museum",
    "state": ".....",
-   "note": "test run of this kit, about to start",
+   "note": "test run of this kit",
    "links": {}
   },
   "voron/v0": {
@@ -191,23 +243,274 @@
    "state": "w....",
    "note": "converting the Fusion files",
    "links": {}
+  },
+  "bambu-lab/a1": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/bambu-models/models/bambu-a1/"
+   }
+  },
+  "creality/ender-5-pro": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/creality-models/models/ender-5-pro/",
+    "guide": "https://printermuseum.github.io/creality-models/guides/ender-5-pro/"
+   }
+  },
+  "e3d/bigbox": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/e3d-models/models/bigbox-pro/",
+    "guide": "https://printermuseum.github.io/e3d-models/guides/bigbox-pro/"
+   }
+  },
+  "eckertech/ecksbot": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/ecksbot/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/ecksbot/"
+   }
+  },
+  "gsl12/tiny-m": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/other-models/models/tiny-m/",
+    "guide": "https://printermuseum.github.io/other-models/guides/tiny-m/"
+   }
+  },
+  "lulzbot/mini-2": {
+   "who": "museum",
+   "state": "yyyyy",
+   "note": "",
+   "links": {
+    "print": "https://printermuseum.github.io/lulzbot-models/sims/lulzbot-mini-2-octopus/",
+    "model": "https://printermuseum.github.io/lulzbot-models/models/lulzbot-mini-2/",
+    "guide": "https://printermuseum.github.io/lulzbot-models/guides/lulzbot-mini-2/"
+   }
+  },
+  "lulzbot/mini": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/lulzbot-models/models/lulzbot-mini/",
+    "guide": "https://printermuseum.github.io/lulzbot-models/guides/lulzbot-mini/"
+   }
+  },
+  "lulzbot/taz-1": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/lulzbot-models/models/lulzbot-taz-1/",
+    "guide": "https://printermuseum.github.io/lulzbot-models/guides/lulzbot-taz-1/"
+   }
+  },
+  "lulzbot/taz-pro": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/lulzbot-models/models/lulzbot-taz-pro/",
+    "guide": "https://printermuseum.github.io/lulzbot-models/guides/lulzbot-taz-pro/"
+   }
+  },
+  "mendel-parts/orca-v0-2": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/orca-v0-2/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/orca-v0-2/"
+   }
+  },
+  "printrbot/go-large": {
+   "who": "museum",
+   "state": "yyyyy",
+   "note": "",
+   "links": {
+    "print": "https://printermuseum.github.io/printrbot-models/sims/printrbot-go-large-3-colours/",
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-go-large/"
+   }
+  },
+  "printrbot/plus": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-plus/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-plus/"
+   }
+  },
+  "printrbot/simple": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/printrbot-models/models/printrbot-simple/",
+    "guide": "https://printermuseum.github.io/printrbot-models/guides/printrbot-simple/"
+   }
+  },
+  "prusa/core-one": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/prusa-models/models/prusa-core-one/"
+   }
+  },
+  "prusa/i3-175mm": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/prusa-models/models/prusa-i3-175/",
+    "guide": "https://printermuseum.github.io/prusa-models/guides/prusa-i3-175/"
+   }
+  },
+  "prusa/i3-3mm": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/prusa-models/models/prusa-i3-3mm/",
+    "guide": "https://printermuseum.github.io/prusa-models/guides/prusa-i3-3mm/"
+   }
+  },
+  "rene-jurack/dice": {
+   "who": "museum",
+   "state": "yyyyy",
+   "note": "",
+   "links": {
+    "print": "https://printermuseum.github.io/other-models/sims/dice-benchy/",
+    "model": "https://printermuseum.github.io/other-models/models/dice/",
+    "guide": "https://printermuseum.github.io/other-models/guides/dice/"
+   }
+  },
+  "reprap/darwin": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/reprap-darwin/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/reprap-darwin/"
+   }
+  },
+  "reprap/mendelmax": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/reprap-models/models/mendelmax/",
+    "guide": "https://printermuseum.github.io/reprap-models/guides/mendelmax/"
+   }
+  },
+  "seemecnc/orion": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/seemecnc-models/models/orion/",
+    "guide": "https://printermuseum.github.io/seemecnc-models/guides/orion/"
+   }
+  },
+  "seemecnc/rostock-max-v2": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/seemecnc-models/models/rostock-max-v2/",
+    "guide": "https://printermuseum.github.io/seemecnc-models/guides/rostock-max-v2/"
+   }
+  },
+  "seemecnc/rostock-max-v3": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/seemecnc-models/models/rostock-max-v3/",
+    "guide": "https://printermuseum.github.io/seemecnc-models/guides/rostock-max-v3/"
+   }
+  },
+  "ultibots/mini-kossel-v-slot": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/other-models/models/mkvs/",
+    "guide": "https://printermuseum.github.io/other-models/guides/mkvs/"
+   }
+  },
+  "ultimaker/ultimaker-2-extended-plus": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-2-ext-plus/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-2-ext-plus/"
+   }
+  },
+  "ultimaker/ultimaker-2-plus": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-2-plus/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-2-plus/"
+   }
+  },
+  "ultimaker/ultimaker-3-extended": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-3-extended/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-3-extended/"
+   }
+  },
+  "ultimaker/ultimaker-3": {
+   "who": "museum",
+   "state": "yyy.y",
+   "note": "",
+   "links": {
+    "model": "https://printermuseum.github.io/ultimaker-models/models/ultimaker-3/",
+    "guide": "https://printermuseum.github.io/ultimaker-models/guides/ultimaker-3/"
+   }
+  },
+  "lulzbot/taz-6": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "prusa/mk3s-plus": {
+   "who": "museum",
+   "state": "wyw..",
+   "note": "",
+   "links": {}
+  },
+  "p3steel/p3steel": {
+   "who": "museum",
+   "state": "yyw..",
+   "note": "",
+   "links": {}
   }
  },
- "simulate": {
-  "reprap/darwin": "The museum has the CAD with moving axes. Missing: fasteners and wiring, then the firmware of its day on a simulated board"
- },
+ "simulate": {},
  "picks": [
-  [
-   "lulzbot/taz-6",
-   "Whole machine in FreeCAD, every release folder and the parts list. 8-bit RAMBo board, Marlin"
-  ],
   [
    "sovol/sv08",
    "The maker's own STEP files, one per assembly. Klipper"
-  ],
-  [
-   "seemecnc/rostock-max-v3",
-   "Whole delta printer in SolidWorks"
   ],
   [
    "masturmynd/pandora",
@@ -254,7 +557,6 @@
   "printers-for-ants/micron",
   "printers-for-ants/salad-fork",
   "reprap/lisa-simpson",
-  "lulzbot/taz-1",
   "lulzbot/taz-5",
   "makershop/delta-pi",
   "emaker/huxley",
@@ -280,5 +582,43 @@
   "voron/v1-0",
   "printcepts/babybelt-pro-v2-6"
  ],
- "issue": 1
+ "issue": 1,
+ "capabilities": {
+  "lulzbot/taz-6": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "sovol/sv08": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "seemecnc/rostock-max-v3": {
+   "motion": "Delta: viewer solver, towers and arms",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "masturmynd/pandora": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "rolohaun/rook-2020-scalable": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "zerog/mercury-one": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "alexander-t-moss/hex-zero": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "alexyu132/encore": {
+   "motion": "Straight axes and CoreXY; verify drive layout",
+   "board": "Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist"
+  },
+  "reprap/fisher": {
+   "motion": "Delta: viewer solver, towers and arms",
+   "board": "No: SAM3X8E; proposed board is outside this kit"
+  }
+ }
 }

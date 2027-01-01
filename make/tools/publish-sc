@@ -39,6 +39,7 @@ def parts_clone(file):
 class Publisher:
     def __init__(self, out, parts):
         self.folder, self.parts, self.done, self.names, self.files = out.parent, parts, {}, {}, {}
+        self.relink=set()
 
     def put(self, source, target):
         """Queue `source` for `target`; gives the sha256 it will have there."""
@@ -79,6 +80,7 @@ class Publisher:
                     continue
                 new = os.path.relpath(goal, target.parent)
             text = re.sub(r'("path"\s*:\s*)' + re.escape(json.dumps(path, ensure_ascii=False)), lambda m: m[1] + json.dumps(Path(new).as_posix(), ensure_ascii=False), text)
+            if was and was.startswith("content-v1:") and (new!=path or now!=was): self.relink.add(target)
             if was and now and was != now and was == hashlib.sha256(there.read_bytes()).hexdigest():
                 text = text.replace(was, now)       # a linked design whose own links were rewritten is another file now
         for hit in PRIVATE.findall(text):
@@ -124,7 +126,11 @@ def main():
                     gone += 1
                     print(f"{target.name} -> {path}: not there. Is printer-parts cloned beside the collection?")
     print(f"publish-sc: {out.name} and {len(P.files) - 1} linked files written, {gone} links broken")
-    return int(bool(gone))
+    for target in sorted(P.relink):
+        script=target.with_suffix('.relink.json')
+        script.write_text(json.dumps(dict(commands=[dict(command='component.update_links',params={}),dict(command='file.save',params={'path':target.name})]),indent=2)+'\n')
+        print(f"PENDING: in {target.parent}, run sc run {script.name} --in {target.name}; compare placements, remove only {target.name}.bak, then health and links.py")
+    return int(bool(gone or P.relink))
 
 
 if __name__ == "__main__":

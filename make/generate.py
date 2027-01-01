@@ -7,7 +7,7 @@ from pathlib import Path
 R = Path(__file__).resolve().parent.parent
 C = json.loads((R / "collection.json").read_text())
 check = "--check" in sys.argv
-V = {k: C[k] for k in ("repo_url", "site", "tool_repo_url", "simulators_url", "parts_url")}
+V = {k: C[k] for k in ("repo_url", "tool_repo_url", "simulators_url", "parts_url")}
 V["repo_dir"], V["tool_dir"] = (C[k].rstrip("/").rsplit("/", 1)[-1] for k in ("repo_url", "tool_repo_url"))
 L = C["layout"]
 V["printer"] = L["printer"].replace("{brand}", "BRAND").replace("{machine}", "MODEL")

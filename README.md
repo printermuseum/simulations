@@ -1,6 +1,6 @@
 # Make a 3D printer move in the browser
 
-Point an AI agent at this repository, name a 3D printer, and it builds the whole machine: real parts, every screw, wiring, and then the printer's own firmware moving it. [See one print a boat](https://raykholo.github.io/printer-simulations/).
+Point an AI agent at this repository, name a 3D printer, and it builds the whole machine: real parts, every screw, wiring, and then the printer's own firmware moving it. [See one print a boat](https://printermuseum.github.io/printrbot-models/sims/printrbot-play-benchy/).
 
 **First version.** The Printrbot Play went the whole way. A first try by a fresh AI on another printer stopped early; what it tripped over is being fixed. Expect rough edges, and [tell us](https://github.com/printermuseum/simulations/issues).
 

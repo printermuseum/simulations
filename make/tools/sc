@@ -3,6 +3,10 @@
 # What a command takes: sc commands --id solid.revolve
 # SOLIDCRAFT_BIN=/path/to/solidcraft-cli if it is not on PATH.
 set -eu
+if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
+  echo "Usage: sc COMMAND ... — run SolidCraft one at a time. SOLIDCRAFT_BIN selects the program; SOLIDCRAFT_CLI bypasses this wrapper for tests."
+  exit 0
+fi
 cli=${SOLIDCRAFT_BIN:-$(command -v solidcraft-cli || true)}
 [ -n "$cli" ] || { echo "sc: no solidcraft-cli on PATH (see make/GUIDE.md), or set SOLIDCRAFT_BIN" >&2; exit 127; }
 if [ "${1:-}" = script ] && [ $# -lt 2 ]; then echo "sc: script needs a file; without one it waits for typing and holds up everybody" >&2; exit 2; fi

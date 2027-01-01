@@ -27,11 +27,15 @@ def furthest(A,B):
     if A.keys()!=B.keys(): return float("inf")
     return max((float(np.abs((A[k]-B[k])@np.array([[0,10,0,0],[0,0,10,0],[0,0,0,10],[1,1,1,1]]))[:3].max()) for k in A),default=0)
 def main():
-    if len(sys.argv)<4 or "-h" in sys.argv or "--help" in sys.argv: sys.exit(__doc__)
+    if "-h" in sys.argv or "--help" in sys.argv: print(__doc__); return
+    if len(sys.argv)<3: sys.exit(__doc__)
     args=sys.argv[1:]
     machine=None
     if "--machine" in args:
         i=args.index("--machine"); machine=Path(args[i+1]); del args[i:i+2]
+    points=None
+    if "--points" in args:
+        i=args.index("--points"); points=json.loads(Path(args[i+1]).read_text()); del args[i:i+2]
     f,out=args[:2]
     machine=machine or next((p for p in (Path(f).with_name("machine.json"),Path(out)/"machine.json") if p.exists()),None)
     if machine:
@@ -48,9 +52,25 @@ def main():
         if r.returncode: sys.exit((r.stderr or r.stdout)[-900:])
         mark.write_text(json.dumps({"request":what,"files":{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}))
     run("model",chord,[C("file.export",path=str(out/"model.glb"),format="glb",chord=chord)],[out/"model.glb"]); base=places(nodes(out/"model.glb")); poses=[]
-    for a in args[2:]:
+    configuration=json.loads(machine.read_text()) if machine else {}
+    if configuration.get("delta"):
+        from delta_motion import Delta
+        solver=Delta(configuration); drives=configuration["delta"].get("drives")
+        if not drives or len(drives)<3 or not points: sys.exit("delta: give delta.drives {tower axis: joint} and --points JSON with Cartesian {x,y,z} poses")
+        samples=[{},*points,{}]; study="Export poses"; files=[out/f"p_delta_{i}.glb" for i in range(len(samples))]
+        commands=[C("motion.study",name=study,steps=len(samples)-1,keys=[dict(joint=joint,points=[[i,solver.solve(q)["j"][axis]] for i,q in enumerate(samples)]) for axis,joint in drives.items()])]
+        for i,file in enumerate(files): commands += [C("motion.play",study=study,step=i),C("file.export",path=str(file),format="glb",chord=chord)]
+        run("delta",[configuration,points],commands,files)
+        for q,file in zip(samples,files): poses.append(dict(axis="delta",v=0,q=q,nodes=nodes(file)))
+        if furthest(base,places(nodes(files[-1])))>.02: sys.exit("delta did not come home with all drives set")
+        solver.close()
+    for a in ([] if configuration.get("delta") else args[2:]):
         ax,r=a.split("=",1); j,v=r.rsplit(":",1); V=[*map(float,v.split(",")),0]; files=[out/f"p_{ax}_{d:g}.glb" for d in V]
-        run(ax,a,[c for d,p in zip(V,files) for c in [C("joint.drive",joint=int(j) if j.isdigit() else j,values=[d])]*2+[C("file.export",path=str(p),format="glb",chord=2)]],files)
+        drives={item.split("=",1)[0]:item.split("=",1)[1].rsplit(":",1)[0] for item in args[2:]}
+        study="Export "+ax
+        commands=[C("motion.study",name=study,steps=len(V)-1,keys=[dict(joint=int(joint) if joint.isdigit() else joint,points=[[i,d if key==ax else 0] for i,d in enumerate(V)]) for key,joint in drives.items()])]
+        for i,p in enumerate(files): commands += [C("motion.play",study=study,step=i),C("file.export",path=str(p),format="glb",chord=2)]
+        run(ax,[a,drives],commands,files)
         for d,p in zip(V,files):
             N=nodes(p); far=furthest(base,places(N)); poses.append(dict(axis=ax,v=d,nodes=N))
             if d and far<.001: (out/f"{ax}.done").unlink(); sys.exit(f"{ax}: driving joint {j} to {d:g} moved nothing. Is it linked to the slider? Drive the slider of this axis itself (values in mm, deg_per_mm 1).")
