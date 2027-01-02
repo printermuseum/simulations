@@ -6,9 +6,9 @@ The museum lists 1,344 printers. Most have no 3D model yet; 45 do, and 8 of them
 
 ## Good ones to start with
 
-Whole-machine CAD from the maker or designer, under a licence that lets you publish your model. Not tried by us: the licence step still comes first. CAD like this is a head start, not a finished model: usually a STEP file that has to be rebuilt in SolidCraft with real parts, every screw, joints and wiring.
+Whole-machine CAD from the maker or designer, under a license that lets you publish your model. Not tried by us: the license step still comes first. CAD like this is a head start, not a finished model: usually a STEP file that has to be rebuilt in SolidCraft with real parts, every screw, joints and wiring.
 
-| Printer | What there is | Licence | Motion supported | Board simulated? |
+| Printer | What there is | License | Motion supported | Board simulated? |
 |---|---|---|---|---|
 | [Sovol SV08](https://github.com/printermuseum/archives/tree/main/brands/sovol/sv08) | The maker's own STEP files, one per assembly. Klipper | GPL-3.0 | Straight axes and CoreXY; verify drive layout | Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist |
 | [MasturMynd Pandora](https://github.com/printermuseum/archives/tree/main/brands/masturmynd/pandora) | Whole machine in one 20 MB STEP file. Klipper | GPL-3.0 | Straight axes and CoreXY; verify drive layout | Exact board unverified; AVR, STM32 and Klipper SAM4E cores exist |
@@ -22,7 +22,7 @@ Whole-machine CAD from the maker or designer, under a licence that lets you publ
 
 | You have | Do this |
 |---|---|
-| A few hours of tokens left | Steps 1 and 2 for one printer: sources, licences, parts list, real parts. A half-done model with honest notes is useful |
+| A few hours of tokens left | Steps 1 and 2 for one printer: sources, licenses, parts list, real parts. A half-done model with honest notes is useful |
 | A printer on your desk | Any printer below without CAD: photos and measurements are what nobody else has |
 | A liking for firmware | Printers with a model that need their firmware run: see the next table, or add a board to [the simulators](https://github.com/printermuseum/printer-simulators) |
 | A liking for electronics | 3D models of [60 open printer boards](https://github.com/printermuseum/boards), made from their layout files with [Dutchman Electronics](https://github.com/dutchman-cad/dutchman-electronics). The Printrboard is taken |

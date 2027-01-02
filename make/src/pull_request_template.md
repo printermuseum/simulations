@@ -2,7 +2,7 @@
 ## What this adds
 
 Printer and version:
-Where the CAD came from, and its licence:
+Where the CAD came from, and its license:
 
 ## How this was made (required for a new or changed model or print)
 

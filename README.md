@@ -28,6 +28,6 @@ You need [SolidCraft](https://github.com/tangency-labs/solidcraft) (free) and, f
 
 Finished printers go into the [Printer Museum Archives](https://github.com/printermuseum/archives), each in its own folder. The firmware simulators are in [printer-simulators](https://github.com/printermuseum/printer-simulators).
 
-## Licence
+## License
 
-Tools and viewer: MIT. A printer's model keeps the licence of the maker's files.
+Tools and viewer: MIT. A printer's model keeps the license of the maker's files.

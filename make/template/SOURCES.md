@@ -1,6 +1,6 @@
 # Where everything came from
 
-| File or number | From (address) | Version / date fetched | Licence | May it be published? |
+| File or number | From (address) | Version / date fetched | License | May it be published? |
 |---|---|---|---|---|
 | | | | | yes / no / not stated |
 

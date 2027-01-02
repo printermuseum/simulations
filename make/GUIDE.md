@@ -19,6 +19,6 @@ Use a dedicated visible fixture directory. Interrupted runs keep files. Repeat t
 
 ## Review and send
 
-Without replies, see NOTES.md for defaults and QUESTIONS.md for open questions. Compare close-ups against the real machine. Inspect the collection diff and licences. In the kit run `python3 tools/pages.py --collection COLLECTION --out WORK/site --site PUBLIC_URL` then `python3 -m http.server -d WORK/site`. If serving is unavailable, take screenshots without a port (`SHOOT_ROOT`, step 8) and transfer the site to a permitted host for interactive checks. Keep those checks pending until seen.
+Without replies, see NOTES.md for defaults and QUESTIONS.md for open questions. Compare close-ups against the real machine. Inspect the collection diff and licenses. In the kit run `python3 tools/pages.py --collection COLLECTION --out WORK/site --site PUBLIC_URL` then `python3 -m http.server -d WORK/site`. If serving is unavailable, take screenshots without a port (`SHOOT_ROOT`, step 8) and transfer the site to a permitted host for interactive checks. Keep those checks pending until seen.
 
-Use a fork under your own account and **leave “Allow edits by maintainers” on**. The maintainers review each detail and can help fix your branch. Only the owner confirms the model, effort, rounds and hand work, ticks the attestation and submits the collection pull request. The licence in credit must allow sharing the viewer files.
+Use a fork under your own account and **leave “Allow edits by maintainers” on**. The maintainers review each detail and can help fix your branch. Only the owner confirms the model, effort, rounds and hand work, ticks the attestation and submits the collection pull request. The license in credit must allow sharing the viewer files.

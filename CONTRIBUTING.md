@@ -8,7 +8,7 @@
 4. Open a draft pull request in [the museum](https://github.com/printermuseum/archives) as soon as you have a first good file, from a fork under your own account. **"Allow edits by maintainers" must be on.**
 5. CAD is one pull request, the simulation a second one.
 
-We go through every detail: each screw, each plug, each colour. Fix it, or say you'd rather not, and we do it in your branch.
+We go through every detail: each screw, each plug, each color. Fix it, or say you'd rather not, and we do it in your branch.
 Stopping halfway? Comment what you have and where it is.
 
 **Improve the kit**

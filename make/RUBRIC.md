@@ -1,6 +1,6 @@
 # What counts as done, stage by stage
 
-The test behind all of it: the owner puts a picture of the model beside a photo of the real machine and finds nothing missing, wrong, plain or grey.
+The test behind all of it: the owner puts a picture of the model beside a photo of the real machine and finds nothing missing, wrong, plain or gray.
 
 **Scoring.** 100 points in 8 stages. Lines marked **G** are gates: one open gate fails the stage, whatever the points. A line scores all its points or none. Points count only with the proof on file (the command and its real output in `CHECKS.txt`, or a picture).
 **Pass:** every gate passed and at least 80 points, as scored by a checker that did not build the model. **Finished:** every gate and 100, or each lost point named in `NOTES.md` with the reason nobody can get it (for example a size only a ruler on the machine can give).
@@ -12,7 +12,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 ## 1. Sources (10)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
-| G | 3 | Licence of every file that will be published, and it allows publishing | `SOURCES.md` with addresses | "found on the internet", a licence nobody read |
+| G | 3 | License of every file that will be published, and it allows publishing | `SOURCES.md` with addresses | "found on the internet", a license nobody read |
 | G | 4 | Installed counts from BOM, CAD or reconciled chapter and photo counts | parts.csv, gallery.csv and totals in NOTES.md | counts from your own model or assumed mirrors |
 | | 3 | Build guide and photos of this exact version, read page by page | selected branches, steps and gallery indexes | photos of another version, guessing what a guide shows |
 
@@ -20,7 +20,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 3 | Shared library for all reusable parts. Bought parts use maker 3D by exact MPN, datasheet only if none exists. No number published or printed: say so, with every place you looked | terms, search, BOM, marking and numbered pad match in parts.csv. Compare shapes to photos, including soft parts. List assumptions for review | generic substitutes or one-off feet, plugs or fans |
-| G | 3 | Maker board layouts through Dutchman Electronics with outer copper, conformal mask and library connectors | layout revision, import log, connector pin-to-pad overlay and close-ups. Run plain-parts on all parts with documented exceptions. **No layout you may use** (none published, or no licence): the search in no3d, the board drawn from rectified photos with the error stated, library connectors. The gate then counts as not possible: the stage can pass, these 3 points are lost | guessed boards or plain connectors; "no licence" without the search |
+| G | 3 | Maker board layouts through Dutchman Electronics with outer copper, conformal mask and library connectors | layout revision, import log, connector pin-to-pad overlay and close-ups. Run plain-parts on all parts with documented exceptions. **No layout you may use** (none published, or no license): the search in no3d, the board drawn from rectified photos with the error stated, library connectors. The gate then counts as not possible: the stage can pass, these 3 points are lost | guessed boards or plain connectors; "no license" without the search |
 | G | 3 | Preserve all imported bodies and positions. For independent CAD verify every baseline dimension | cad-check import and compare, or measurements against cited drawings and comparison to saved baseline | visual estimates alone |
 | | 3 | Threads rendered on every part that has one in real life, never cut | `model.threads` lists them | snapshots (they do not draw rendered threads) |
 | G | 3 | Each screw size, head and drive individually proven and visible in public CAD | parts.csv linked from NOTES.md, guide step or photo, mesh check and close-up | a plain disc or inferred drive |
@@ -54,7 +54,7 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 6 | At least four of the maker's or owner's photo views matched angle for angle, side by side, every difference written down | `photo-match`: camera good, pictures | pictures nobody looked at; a view turned by hand until it looked similar |
-| | 4 | Every body has the colour and finish the photos show; nothing left default grey | pictures | guessed colours not called assumed |
+| | 4 | Every body has the color and finish the photos show; nothing left default gray | pictures | guessed colors not called assumed |
 | | 3 | Engraved text and logos, with open letters keeping their middles; set screws visible where the photo has them | close-ups | |
 | | 2 | Close-ups: extruder, hot end and probe, Z drive, one joint cut open, board, belt clamps | pictures | |
 
@@ -62,14 +62,14 @@ The test behind all of it: the owner puts a picture of the model beside a photo 
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 5 | The firmware itself, on a simulated board, prints a file to its end; heaters and motors off | the simulator's `summary.json`, every check good or each bad one explained | a G-code previewer; moving the model from the G-code |
-| G | 2 | The recording and the file belong together | `pack_run.py` reports the nozzle within a few tenths of a millimetre | |
+| G | 2 | The recording and the file belong together | `pack_run.py` reports the nozzle within a few tenths of a millimeter | |
 | | 3 | Pins, steps, switches and travel of the machine file each have a source; what is assumed is listed | the machine file | |
 
 ## 8. Published (10)
 | | Pts | What | Proof | Does not count |
 |---|---|---|---|---|
 | G | 3 | Every rule agrees with CAD and every drive recess survives publication | build_model.py maximum difference ≤0.02 mm, --model with --evidence and public GLB close-ups | checking only the source |
-| G | 3 | Nothing private and nothing you may not share; `credit` names the CAD's owner and licence | search of every new file, `.sc` files and G-code included | |
+| G | 3 | Nothing private and nothing you may not share; `credit` names the CAD's owner and license | search of every new file, `.sc` files and G-code included | |
 | | 2 | The viewer shows it: sliders, the print, "Clear view of the nozzle" | `tools/shoot.mjs` screenshots, looked at | the page loading without errors |
 | | 2 | Its card and page | `cards.mjs`, `pages.py --check` | |
 

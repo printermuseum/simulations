@@ -19,7 +19,7 @@ A printer may have a simulation beside its CAD: the machine in the browser, move
 
 The tools, the scoring rules and the instructions for an AI agent are at {{tool_repo_url}}. You can point your own AI at them and say "make this one".
 
-- The same rules as for models: stock machine only, only files that may be shared, a licence for what you add.
+- The same rules as for models: stock machine only, only files that may be shared, a license for what you add.
 - "Allow edits by maintainers" must be on, from a fork under your own account. We go through the whole design, comment on every small thing, and fix it in your branch if you can't or don't want to.
 - `made_with` in `{{simulation}}/machine.json` and in each print's `sim.json` says which AI models, at which effort, built and checked it, how many rounds it took and what a person did by hand. The pull request has the same, with a box you tick. It is your own word: nobody can verify it, and the checks on the model are what count.
 - Recommended and required for no extra look: Opus 5.6 or Astra 6.3 on high, with a second AI checking the work. Less is not refused; it is looked at more closely. Work done by hand is welcome; say so.
